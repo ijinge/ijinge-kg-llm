@@ -19,6 +19,12 @@ bash scripts/lab.sh smoke
 
 下载脚本默认从 Hugging Face、GitHub 下载公开数据，使用大小及 SHA-256 校验，支持续传。环境需要镜像时可设 HF_ENDPOINT。若文件内容不一致，先确认版本。训练、验证、测试题号清单分别来自同一 RoG 转换版本。测试数据按需下载。权重、子图、问答内容和运行结果不随 Git 上传。
 
+### 驱动与 CUDA 初始化
+
+安装在第 4 步停止时，运行 `.venv/bin/python tools/check.py --diagnose`。若 nvidia-smi 报 Driver/library version mismatch，先请管理员核对宿主机正在运行的内核模块、磁盘模块和用户态库。可以用 `modinfo -F version nvidia` 查看当前内核的磁盘模块版本。驱动刚升级且磁盘模块与新库匹配时，管理员可在维护窗口重启加载新模块。若磁盘模块仍旧或缺失，应先修复驱动安装。参阅 [Ubuntu 驱动排错说明](https://documentation.ubuntu.com/server/how-to/graphics/install-nvidia-drivers/#driver-library-version-mismatch-error)。
+
+维护期间可单独运行 `.venv/bin/python tools/download.py schema train validation e5 qwen` 下载公开文件。这一步无需 GPU。修复后重新运行 `bash scripts/setup.sh`，已有且通过校验的文件会复用。请勿同时启动两个下载进程写入相同路径。
+
 ### 先做少量运行，再决定是否扩大
 
 | 命令参数 | 每个数据集的任务 | 使用范围 |

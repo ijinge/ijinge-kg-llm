@@ -15,17 +15,34 @@ def main():
         "CUDA",
         torch.version.cuda,
     )
-    if not torch.cuda.is_available():
-        raise RuntimeError("CUDA unavailable. Verify PyTorch wheel and driver.")
-    for dev in range(torch.cuda.device_count()):
-        a = torch.ones(16, 16, device=f"cuda:{dev}")
-        assert (a @ a).sum().item() == 4096
-        print(
-            dev,
-            torch.cuda.get_device_name(dev),
-            round(torch.cuda.get_device_properties(dev).total_memory / 2**30, 2),
-            "GiB",
-        )
+    if __package__:
+        from .cuda_diagnostic import inspect
+    else:
+        from cuda_diagnostic import inspect
+
+    try:
+        if torch.version.cuda is None:
+            raise RuntimeError("This PyTorch installation has no CUDA runtime.")
+        torch.cuda.init()
+        count = torch.cuda.device_count()
+        if count == 0:
+            raise RuntimeError("No visible CUDA devices.")
+        for dev in range(count):
+            a = torch.ones(16, 16, device=f"cuda:{dev}")
+            if (a @ a).sum().item() != 4096:
+                raise RuntimeError(f"GPU {dev} failed the matrix check.")
+            print(
+                dev,
+                torch.cuda.get_device_name(dev),
+                round(torch.cuda.get_device_properties(dev).total_memory / 2**30, 2),
+                "GiB",
+            )
+    except (RuntimeError, AssertionError, OSError) as exc:
+        print(f"CUDA check failed: {exc}", flush=True)
+        inspect()
+        raise SystemExit(1) from None
+    if "--diagnose" in sys.argv:
+        inspect()
     if "--domain" in sys.argv:
         ids = set()
         clusters = set()

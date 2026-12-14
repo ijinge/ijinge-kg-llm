@@ -10,6 +10,7 @@
 !/tools/get_llama.py
 !/tools/ontology.py
 !/tools/check.py
+!/tools/cuda_diagnostic.py
 !/tests/
 !/tests/test*.py
 !/configs/
