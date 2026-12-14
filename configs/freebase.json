@@ -1,0 +1,119 @@
+{
+  "aliases": {},
+  "predicates": [
+    {
+      "kinds": [
+        "middle",
+        "required"
+      ],
+      "pattern": "born in ([^0-9]+)",
+      "attr": "+people.person.place_of_birth",
+      "role": "current",
+      "op": "eq",
+      "value": "\\1",
+      "once": true
+    },
+    {
+      "kinds": [
+        "required",
+        "middle"
+      ],
+      "pattern": "(?:of nationality |citizen of )(.+)",
+      "attr": "+people.person.nationality",
+      "role": "current",
+      "op": "eq",
+      "value": "\\1",
+      "once": true
+    },
+    {
+      "kinds": [
+        "middle",
+        "required"
+      ],
+      "pattern": "(?:in the genre of |genre )(.+)",
+      "attr": "+film.film.genre",
+      "role": "current",
+      "op": "eq",
+      "value": "\\1",
+      "once": true
+    },
+    {
+      "kinds": [
+        "target",
+        "required",
+        "middle"
+      ],
+      "pattern": "(?:brother|father|son|husband|male|grandfather)s?",
+      "attr": "+people.person.gender",
+      "role": "current",
+      "op": "eq",
+      "value": "Male",
+      "once": true
+    },
+    {
+      "kinds": [
+        "target",
+        "required",
+        "middle"
+      ],
+      "pattern": "(?:sister|mother|daughter|wife|female|grandmother)s?",
+      "attr": "+people.person.gender",
+      "role": "current",
+      "op": "eq",
+      "value": "Female",
+      "once": true
+    },
+    {
+      "kinds": [
+        "target",
+        "required",
+        "middle"
+      ],
+      "pattern": "(?:people |persons )?born in ([0-9]{4})",
+      "attr": "+people.person.date_of_birth",
+      "role": "current",
+      "op": "year",
+      "value": "\\1",
+      "once": true
+    },
+    {
+      "kinds": [
+        "target",
+        "required",
+        "middle"
+      ],
+      "pattern": "(?:died in |death in )([0-9]{4})",
+      "attr": "+people.person.date_of_death",
+      "role": "current",
+      "op": "year",
+      "value": "\\1",
+      "once": true
+    },
+    {
+      "kinds": [
+        "target",
+        "required",
+        "middle"
+      ],
+      "pattern": "(?:film character named |character named )(.+)",
+      "attr": "+film.performance.character",
+      "role": "current",
+      "op": "eq",
+      "value": "\\1",
+      "once": true
+    },
+    {
+      "kinds": [
+        "target",
+        "required",
+        "middle"
+      ],
+      "pattern": "(?:with mascot named |mascot named )(.+)",
+      "attr": "+sports.sports_team.mascot",
+      "role": "current",
+      "op": "eq",
+      "value": "\\1",
+      "once": true
+    }
+  ]
+}

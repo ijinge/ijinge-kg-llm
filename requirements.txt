@@ -1,0 +1,6 @@
+numpy==2.3.5
+requests>=2.32,<3
+transformers==4.55.4
+sentencepiece==0.2.1
+duckdb==2.0.1
+

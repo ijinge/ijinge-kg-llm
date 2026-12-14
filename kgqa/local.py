@@ -1,0 +1,73 @@
+"""Launch a loopback-only, private llama.cpp subprocess just for view generation."""
+
+import argparse, subprocess, time, socket
+from pathlib import Path
+import requests
+from .views import generate, port
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("name", choices=["webqsp", "cwq", "domain"])
+    p.add_argument("--limit", type=int, default=0)
+    p.add_argument("--eval-limit", type=int, default=0)
+    p.add_argument("--include-test", action="store_true")
+    p.add_argument("--gpu-layers", type=int, default=99)
+    a = p.parse_args()
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", port()))
+    model = next(Path("models/qwen").glob("*00001*.gguf"))
+    import shutil,os
+    binary = "models/llama/llama-server.exe" if os.name=="nt" else (shutil.which("llama-server") or "models/llama/llama-server")
+    exe=Path(os.environ.get("LLAMA_SERVER",binary)).resolve(strict=True)
+    Path("logs").mkdir(exist_ok=True)
+    cmd = [
+        str(exe),
+        "-m",
+        str(model),
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(port()),
+        "-c",
+        "2048",
+        "-np",
+        "1",
+        "-ngl",
+        str(a.gpu_layers),
+        "--no-webui",
+    ]
+    s = requests.Session()
+    s.trust_env = False
+    with open(f"logs/llama-{a.name}.log", "w") as f:
+        proc = subprocess.Popen(
+            cmd,
+            stdout=f,
+            stderr=subprocess.STDOUT,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        try:
+            for _ in range(120):
+                if proc.poll() is not None:
+                    raise RuntimeError("check logs/llama-*.log")
+                try:
+                    if s.get(f"http://127.0.0.1:{port()}/health", timeout=2).ok:
+                        break
+                except requests.RequestException:
+                    pass
+                time.sleep(1)
+            else:
+                raise TimeoutError("server not ready")
+            generate(a.name, "train", a.limit)
+            generate(a.name, "validation", a.eval_limit)
+            if a.include_test:
+                generate(a.name, "test", a.eval_limit)
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+            proc.wait(timeout=15)
+
+
+if __name__ == "__main__":
+    main()
+
