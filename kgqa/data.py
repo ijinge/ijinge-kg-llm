@@ -1,6 +1,5 @@
 import json, hashlib
 from pathlib import Path
-import duckdb
 
 
 def read(name, split, limit=0, meta=False):
@@ -13,8 +12,11 @@ def read(name, split, limit=0, meta=False):
                 z = json.loads(l)
                 if meta:
                     z.pop("graph", None)
+                z["dataset"] = name
                 yield z
         return
+    import duckdb
+
     files = sorted(Path("data", split).glob(name + "*.parquet"))
     if not files:
         raise FileNotFoundError(name + " " + split)
@@ -34,6 +36,7 @@ def read(name, split, limit=0, meta=False):
                 for row in chunk:
                     n += 1
                     yield dict(
+                        dataset=name,
                         id=row[0],
                         question=row[1],
                         seeds=sorted(set(row[2] or [])),

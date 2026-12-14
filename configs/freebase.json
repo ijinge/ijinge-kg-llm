@@ -8,7 +8,7 @@
       ],
       "pattern": "born in ([^0-9]+)",
       "attr": "+people.person.place_of_birth",
-      "role": "current",
+      "role": "candidate",
       "op": "eq",
       "value": "\\1",
       "once": true
@@ -20,7 +20,7 @@
       ],
       "pattern": "(?:of nationality |citizen of )(.+)",
       "attr": "+people.person.nationality",
-      "role": "current",
+      "role": "candidate",
       "op": "eq",
       "value": "\\1",
       "once": true
@@ -32,7 +32,7 @@
       ],
       "pattern": "(?:in the genre of |genre )(.+)",
       "attr": "+film.film.genre",
-      "role": "current",
+      "role": "candidate",
       "op": "eq",
       "value": "\\1",
       "once": true
@@ -45,7 +45,7 @@
       ],
       "pattern": "(?:brother|father|son|husband|male|grandfather)s?",
       "attr": "+people.person.gender",
-      "role": "current",
+      "role": "candidate",
       "op": "eq",
       "value": "Male",
       "once": true
@@ -58,7 +58,7 @@
       ],
       "pattern": "(?:sister|mother|daughter|wife|female|grandmother)s?",
       "attr": "+people.person.gender",
-      "role": "current",
+      "role": "candidate",
       "op": "eq",
       "value": "Female",
       "once": true
@@ -71,7 +71,7 @@
       ],
       "pattern": "(?:people |persons )?born in ([0-9]{4})",
       "attr": "+people.person.date_of_birth",
-      "role": "current",
+      "role": "candidate",
       "op": "year",
       "value": "\\1",
       "once": true
@@ -84,7 +84,7 @@
       ],
       "pattern": "(?:died in |death in )([0-9]{4})",
       "attr": "+people.person.date_of_death",
-      "role": "current",
+      "role": "candidate",
       "op": "year",
       "value": "\\1",
       "once": true
@@ -95,9 +95,9 @@
         "required",
         "middle"
       ],
-      "pattern": "(?:film character named |character named )(.+)",
+      "pattern": "(?:with )?(?:film )?character named (.+)",
       "attr": "+film.performance.character",
-      "role": "current",
+      "role": "candidate",
       "op": "eq",
       "value": "\\1",
       "once": true
@@ -109,11 +109,23 @@
         "middle"
       ],
       "pattern": "(?:with mascot named |mascot named )(.+)",
-      "attr": "+sports.sports_team.mascot",
-      "role": "current",
+      "attr": "+sports.sports_team.team_mascot",
+      "role": "candidate",
       "op": "eq",
       "value": "\\1",
       "once": true
+    },
+    {
+      "kinds": [
+        "middle",
+        "required"
+      ],
+      "pattern": "(?:with )?(?:the )?fight song [\"]?([^\"]+)[\"]?",
+      "role": "candidate",
+      "attr": "+sports.sports_team.fight_song",
+      "op": "eq",
+      "once": true,
+      "value": "\\1"
     }
   ]
 }

@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Two independent single-card tasks. No NCCL or distributed training needed.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mode=${1:-smoke}
+tag=${TAG:-$mode}
+if [[ "$mode" == test ]]; then tag=${TAG:-full}; fi
+py=${KGQA_PYTHON:-.venv/bin/python}
+mkdir -p logs runs
+read -r -a cards <<< "${GPUS:-0 1}"
+[[ ${#cards[@]} -gt 0 ]] || { echo "Set GPUS"; exit 2; }
+if [[ ${#cards[@]} -gt 1 && ${cards[0]} == "${cards[1]}" ]];then echo "Choose distinct GPU IDs" >&2; exit 2; fi
+arms=(A D S U)
+seeds=(13)
+opts=("--extra=${EXTRA:-0}" "--qx=${QX:-0.25}" "--qy=${QY:-0.25}" "--H=${DEPTH:-4}" "--device=cuda")
+view=()
+case "$mode" in
+ smoke)
+   opts+=(--limit=12 --eval-limit=4 --beam=3 --k=3 --epochs=1 --reps=100)
+   view+=(--limit 12 --eval-limit 4)
+   ;;
+ pilot)
+   opts+=(--limit=256 --eval-limit=64 --epochs=3)
+   view+=(--limit 256 --eval-limit 64)
+   ;;
+ core) seeds=(13 37 73);;
+ full) arms=(A B C D S U V); seeds=(13 37 73);;
+ test)
+   arms=(A B C D S U V); seeds=(13 37 73)
+   view+=(--include-test)
+   ;;
+ *) echo "usage: bash scripts/lab.sh smoke|pilot|core|full|test" >&2; exit 2;;
+esac
+if [[ "$mode" == test && "${DRY_RUN:-0}" != 1 ]];then
+ "$py" tools/download.py test
+fi
+worker() {
+ local dataset=$1
+ export CUDA_VISIBLE_DEVICES=$2 KGQA_PORT=$3
+ echo "dataset=$dataset gpu=$2 port=$3 arms=${arms[*]} seeds=${seeds[*]} args=${opts[*]}"
+ if [[ "${DRY_RUN:-0}" == 1 ]];then return; fi
+ "$py" -m kgqa.local "$dataset" "${view[@]}"
+ if [[ "$mode" == test ]];then
+  "$py" -m kgqa.heldout "$dataset" --tag "$tag"
+  return
+ fi
+ "$py" -m kgqa.matrix "$dataset" --tag "$tag" --arms "${arms[@]}" --seeds "${seeds[@]}" "${opts[@]}"
+}
+runset() {
+ if [[ "${DRY_RUN:-0}" == 1 ]]; then worker "$@";else
+   worker "$@" >"logs/${tag}_$1.log" 2>&1
+ fi
+}
+if [[ ${#cards[@]} -eq 1 ]];then
+ runset webqsp "${cards[0]}" 18765
+ runset cwq "${cards[0]}" 18766
+else
+ runset webqsp "${cards[0]}" 18765 & a=$!
+ runset cwq "${cards[1]}" 18766 & b=$!
+ failed=0
+ wait "$a" || failed=1
+ wait "$b" || failed=1
+ if [[ "$failed" != 0 ]];then echo "Check logs/${tag}_*.log" >&2;exit 1;fi
+fi
+echo "Finished $tag"
+

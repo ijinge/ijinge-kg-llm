@@ -17,7 +17,7 @@ from evaluation.score import read as lines
 @torch.no_grad()
 def replay(run, reference, split):
     cfg = Namespace(**json.loads((run / "config.json").read_text()))
-    if split == "test" and not cfg.test:
+    if split == "test" and not cfg.test and not (run / "heldout.json").is_file():
         raise ValueError("locked test run required")
     enc = Encoder(cfg.encoder, cfg.device)
     m = Reasoner(enc.dim, cfg.hidden).to(cfg.device)

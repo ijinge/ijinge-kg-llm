@@ -42,14 +42,18 @@ def thresholds(cfg, ids, get, out):
         later=0,
         rel=0,
         end=0,
-        view_questions=0,predicate_questions=0,observable_questions=0,
+        view_questions=0,
+        predicate_questions=0,
+        observable_questions=0,
     )
     with (out / "supervision.jsonl").open("w", encoding="utf8") as f:
         for k in ids:
             z = get(k)
-            stats["view_questions"]+=bool(z["items"])
-            stats["predicate_questions"]+=any("predicate" in m for m in z["items"])
-            stats["observable_questions"]+=any(rho[0]+rho[1]>0 for *_,rho in z["states"])
+            stats["view_questions"] += bool(z["items"])
+            stats["predicate_questions"] += any("predicate" in m for m in z["items"])
+            stats["observable_questions"] += any(
+                rho[0] + rho[1] > 0 for *_, rho in z["states"]
+            )
             for s, a, status, paths in z["groups"]:
                 kept = [p for p, v, t in paths if v >= tx and t >= ty]
                 stats["groups"] += 1
@@ -132,6 +136,13 @@ def run(cfg):
         or min(cfg.k, cfg.batch, cfg.epochs, cfg.beam, cfg.H, cfg.cap) < 1
     ):
         raise ValueError("bad config")
+    if (
+        not 0 <= cfg.qx <= 1
+        or not 0 <= cfg.qy <= 1
+        or cfg.extra < 0
+        or min(cfg.limit, cfg.eval_limit) < 0
+    ):
+        raise ValueError("invalid threshold quantile, extra depth or sample limit")
     random.seed(cfg.seed)
     torch.manual_seed(cfg.seed)
     np.random.seed(cfg.seed)

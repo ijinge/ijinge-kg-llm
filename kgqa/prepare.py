@@ -1,7 +1,7 @@
 import json, sqlite3, hashlib
 from .data import read, schema, key
 from .graph import Graph
-from .views import cache
+from .views import cache, parse
 from .encoder import reltext, pathtext
 from collections import Counter
 
@@ -27,7 +27,12 @@ def content(q, views, mode):
             + q["id"]
             + "; run python -m kgqa.views first"
         )
-    return views[key(q)]["items"]
+    row = views[key(q)]
+    return (
+        parse(json.loads(row["raw"]), q["question"], schema(q.get("dataset", "webqsp")))
+        if row.get("valid")
+        else []
+    )
 
 
 def build(q, items, enc, cfg, sc):
@@ -78,7 +83,8 @@ def prepare(cfg, enc):
         cfg.H,
         cfg.extra,
         cfg.cap,
-        cfg.encoder, cfg.device,
+        cfg.encoder,
+        cfg.device,
         cfg.views,
         sc,
         "prepare-v2",

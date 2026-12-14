@@ -26,8 +26,15 @@ def main():
     folder.mkdir(parents=True, exist_ok=True)
     setting = folder / "matrix.json"
     plan = dict(dataset=args.name, args=extra, arms=args.arms, seeds=args.seeds)
-    if setting.exists() and json.loads(setting.read_text()) != plan:
-        raise ValueError("choose a new --tag for different settings")
+    if setting.exists():
+        previous = json.loads(setting.read_text())
+        if (
+            previous["args"] != extra
+            or previous["dataset"] != args.name
+            or not set(previous["arms"]) <= set(args.arms)
+            or not set(previous["seeds"]) <= set(args.seeds)
+        ):
+            raise ValueError("choose a new --tag for different settings")
     if not setting.exists() and any(folder.iterdir()):
         raise ValueError("use a new tag")
     setting.write_text(json.dumps(plan, indent=2))

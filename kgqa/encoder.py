@@ -30,7 +30,9 @@ class Encoder:
         self.device = device
         self.model = None
         self.dim = 768 if kind == "e5" else 128
-        self.db = sqlite3.connect("data/" + kind + "-" + device + "-v2.sqlite", timeout=90)
+        self.db = sqlite3.connect(
+            "data/" + kind + "-" + device + "-v2.sqlite", timeout=90
+        )
         self.db.execute(
             "CREATE TABLE IF NOT EXISTS emb (text TEXT PRIMARY KEY, v BLOB NOT NULL)"
         )

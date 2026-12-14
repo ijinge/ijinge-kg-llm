@@ -1,6 +1,6 @@
 """Local Qwen via llama-server. Cache by question and linked entities only."""
 
-import argparse, json, re, requests, time, os
+import argparse, json, re, time, os
 from pathlib import Path
 from .data import read, key, schema
 
@@ -11,13 +11,17 @@ topic = linked topic mentions only. target = the requested relation, action or r
 Example question: Which actors starred in films directed by Jane Smith?
 {"topic":["Jane Smith"],"target":["starred in"],"middle":["films"],"exclude":[],"required":["directed by Jane Smith"]}
 Always extract a target when the question expresses a relation. No extra keys, explanations, answers or inferred facts."""
-def port():
-    return int(os.environ.get("KGQA_PORT","18765"))
 
-def view_file(name,split):
+
+def port():
+    return int(os.environ.get("KGQA_PORT", "18765"))
+
+
+def view_file(name, split):
     import hashlib
-    fingerprint=hashlib.sha256((PROMPT+json.dumps(schema(name).get("predicates",[]),sort_keys=True)).encode()).hexdigest()[:10]
-    return Path("data/views",name,split+"_"+fingerprint+".jsonl")
+
+    fingerprint = hashlib.sha256(PROMPT.encode()).hexdigest()[:10]
+    return Path("data/views", name, split + "_" + fingerprint + ".jsonl")
 
 
 def normalize(s):
@@ -57,7 +61,7 @@ def parse(raw, q, config):
 
 
 def cache(name, split):
-    p = view_file(name,split)
+    p = view_file(name, split)
     if not p.exists():
         return {}
     return {r["key"]: r for r in map(json.loads, p.read_text("utf8").splitlines())}
@@ -65,9 +69,11 @@ def cache(name, split):
 
 def generate(name, split, limit):
     data = cache(name, split)
-    p = view_file(name,split)
+    p = view_file(name, split)
     p.parent.mkdir(exist_ok=True, parents=True)
     config = schema(name)
+    import requests
+
     session = requests.Session()
     session.trust_env = False
     url = f"http://127.0.0.1:{port()}/v1/chat/completions"

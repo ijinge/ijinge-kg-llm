@@ -1,0 +1,96 @@
+# LLM–KG 协同推理实验
+
+用冻结的 Qwen2.5-7B-Instruct Q4_K_M 提取问句视图，用冻结的 multilingual-e5-base 编码文本。训练部分只更新 GRU 关系预测网络、视图融合层和终止头。WebQSP 与 CWQ 分开训练。训练标签取自问答节点与图谱路径，模型不读 SPARQL。全量运行前建议先验证可执行条件和非起点分叉的覆盖率。
+
+## Linux 双卡快速运行
+
+推荐两块 RTX 3090，Linux x86_64，Python 3.12 或 uv。使用同一台机器的本地磁盘，提前预留模型、缓存和运行日志空间。请先用 nvidia-smi 检查分配给任务的卡。安装脚本在仓库内建立独立环境，无需 sudo。
+
+```bash
+git clone https://github.com/ijinge/ijinge-kg-llm.git
+cd ijinge-kg-llm
+bash scripts/setup.sh
+bash scripts/lab.sh smoke
+```
+
+默认 PyTorch 2.8.0 使用 cu128。可按服务器驱动调整 TORCH_INDEX。视图提取需要支持 CUDA 的 llama-server。已有程序可设 LLAMA_SERVER 为绝对路径，或放在 PATH。未找到时脚本用 git、cmake、C++ 编译器和带 nvcc 的 CUDA Toolkit 从固定版本 b7550 编译，默认 CUDA_ARCH=86。编译时出现内存不足可设 BUILD_JOBS=2。若只有驱动而没有编译器，可先运行 bash scripts/setup.sh --check-only 检查 PyTorch、图谱模式及单元测试，再配置已有的 llama-server。
+
+下载脚本默认从 Hugging Face、GitHub 下载公开数据，使用大小及 SHA-256 校验，支持续传。环境需要镜像时可设 HF_ENDPOINT。若文件内容不一致，先确认版本。训练、验证、测试题号清单分别来自同一 RoG 转换版本。测试数据按需下载。权重、子图、问答内容和运行结果不随 Git 上传。
+
+### 先做少量运行，再决定是否扩大
+
+| 命令参数 | 每个数据集的任务 | 使用范围 |
+| --- | --- | --- |
+| smoke | 12 道训练题，4 道验证题，1 轮，4 组 | 检查各阶段和输出格式 |
+| pilot | 256 道训练题，64 道验证题，最多 3 轮，4 组 | 检查覆盖率、训练损失和耗时 |
+| core | 全量训练与验证，A、D、S、U，3 个种子 | 主要机制对照，两个库共 24 次 |
+| full | 全量训练与验证，七组，3 个种子 | 完整交叉实验，两个库共 42 次 |
+| test | 加载指定矩阵保存的最佳权重 | 锁定配置后的留出测试，不重训 |
+
+```bash
+bash scripts/lab.sh pilot
+TAG=main_v1 bash scripts/lab.sh core
+# 需要完整交叉对照时才运行下一行，沿用同一 TAG 只补 B、C、V
+TAG=main_v1 bash scripts/lab.sh full
+# 完成验证集选型后，才能运行下一行
+TAG=main_v1 bash scripts/lab.sh test
+```
+
+默认 GPU 0 运行 WebQSP，GPU 1 运行 CWQ，使用不同的本地端口。GPUS="2 3" 可更换编号，GPUS=0 会按顺序在一张卡上运行。进程独立，显存不合并。DRY_RUN=1 bash scripts/lab.sh core 可预览分配。服务器由调度器分配卡时要将 GPUS 设置成获准使用的实际设备编号。日志见 logs/标签_数据集.log。两组数据独立运行，较小的数据集通常先完成。
+
+## 省去重复训练的比较方案
+
+| 组 | 网络 | 监督 |
+|---|---|---|
+| A | 原问句与关系历史 | 未筛选的全路径 |
+| B | 原问句与关系历史 | 选择性前缀，含分叉继续 |
+| C | 视图与逐记录反馈 | 未筛选的全路径 |
+| D | 视图与逐记录反馈 | 选择性前缀，含分叉继续 |
+| S | 视图与历史，关闭求值反馈 | 与 D 相同 |
+| U | 与 D 相同 | 只去掉分叉继续损失 |
+| V | 与 D 相同 | 筛选后的全路径 |
+
+D−S 估计执行反馈的作用。D−U 检验分叉继续标签。A 与 D 给出整体变化。扩展时用 C、V、U、D 区分筛选、前缀标注与继续标签的作用。A 在 EXTRA=0 时是同骨干的最短路径监督对照。上述内部对照不应冠以其他论文完整方法的名称。
+
+另有一组无需训练的 E5 路径检索。它按问题和有向路径描述的余弦相似度做束搜索，不读取标注答案或生成视图。与学习模型比较时统一 H、束宽和 K。该基线只比较至少走过一跳的路径，学习模型允许在起点停止。无需额外训练其他大模型。
+
+```bash
+.venv/bin/python -m kgqa.frozen webqsp --tag e5_probe --limit 64
+.venv/bin/python -m kgqa.audit cwq --limit 256 --extra 0
+.venv/bin/python -m kgqa.audit cwq --limit 256 --extra 1
+```
+
+只跑原问句基线时，可在完成 --check-only 后下载 train、validation、e5，跳过 llama.cpp 和 Qwen。
+
+```bash
+.venv/bin/python tools/download.py train validation e5
+.venv/bin/python -m kgqa.run webqsp --tag base_probe --arm A --views off --extra 0 --limit 64 --eval-limit 16 --epochs 1
+```
+
+### 验证与缓存
+
+实验脚本从 H=4、EXTRA=0、QX=0.25、QY=0.25 起步。EXTRA 取 1 会纳入比最短路径多一跳的候选。QX 和 QY 分别表示返回集合中标注答案占比、问题与路径余弦相似度的训练分位点。取 0 关闭相应筛选。两项阈值仅从训练集计算。按验证集 F1 选择配置，同分优先保留更多有效步骤。每次修改参数、代码、数据或视图规则须用新 TAG；相同 TAG 会跳过已完成的配置，训练中断的单组从头运行，旧目录按时间保留。模块入口 kgqa.run 单独调用时 extra 默认 1，和实验脚本对照时请显式指定 --extra 0。
+
+原始问句视图写入 data/views，按问句、链接起点及提示词缓存。模型或生成版本变化时应另存旧缓存再生成。冻结向量与训练前缀保存在本地 SQLite。网络文件系统建议先转到本地盘。图谱模式由 ChatKBQA 的 reverse_properties 和 fb_roles 构建，仅归并一一对应的反向关系。两条格式不完整的类型表行跳过。属性映射是 configs/freebase.json 中的初始规则，缺失或歧义条目只参与语义打分。执行不完整的组不标注。推理越过访问上限会显式报错，不能静默截断答案。
+
+输出位于 runs/标签/数据集/组别-种子。stats.json 中的 root 和 later 分别是起点、非起点仅继续标签数。predicate_questions 为能映射到谓词的题数，observable_questions 为候选记录中出现确定合取结果的题数，不能替代独立标注的前缀评价。若 later 很少，应把结论限定在起点判断。仅有答案指标不足以说明推理路径可靠。epochs.jsonl 保存损失与验证指标，best.pt 保存最佳权重。矩阵的 validation/scores.csv 先按题平均种子，再以问题做配对重采样。正式评价默认 10,000 次。延迟只计编码后搜索。
+
+### 领域数据与独立前缀
+
+在 data/domain 下准备 train.jsonl、validation.jsonl、test.jsonl。每行应有 id、question、seeds、answers、graph、cluster。节点与关系键为字符串，graph 为头实体、关系、尾实体组成的三元组列表。同一原问题的改写共享 cluster 且必须归到同一划分。按本领域模式补充 configs/domain.json 的 aliases 和 predicates。先用 python tools/check.py --domain 核查划分，再用 python -m kgqa.local domain 和 python -m kgqa.matrix domain --tag domain_v1 --arms A D S U 运行。没有领域数据时不产生领域结果。
+
+kgqa.prefix 用已保存的模型重放独立标注的位置。参考 JSONL 每行包含 dataset、qid、pid、start、prefix、depth、action、forced、relations、stratum。prefix 为定向关系数组，action 为 go、end、mixed 或 unknown，forced 为 none、dead 或 limit，relations 为允许的关系集合。将 D、S、U 三组各个种子的 decisions 文件合并，再交 evaluation/process_eval.py。参考查询与人工判断不进入训练。
+
+## 数据与模型出处
+
+[RoG WebQSP](https://huggingface.co/datasets/rmanluo/RoG-webqsp) · [RoG CWQ](https://huggingface.co/datasets/rmanluo/RoG-cwq) · [ChatKBQA](https://github.com/LHRLAB/ChatKBQA) · [Qwen2.5 GGUF](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF) · [multilingual-e5-base](https://huggingface.co/intfloat/multilingual-e5-base) · [llama.cpp](https://github.com/ggml-org/llama.cpp)
+
+## Windows
+
+已有本地环境可从项目根目录运行下列命令。无需重新下载已校验文件。
+
+```powershell
+.\.venv\Scripts\python.exe tools\check.py
+.\scripts\smoke.ps1 -Dataset webqsp -Tag smoke_win
+```
+

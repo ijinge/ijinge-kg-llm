@@ -25,7 +25,11 @@ def fetch(row):
             if offset < size:
                 with requests.Session() as s:
                     import os
-                    u = url.replace("https://huggingface.co",os.getenv("HF_ENDPOINT","https://huggingface.co").rstrip("/"))
+
+                    u = url.replace(
+                        "https://huggingface.co",
+                        os.getenv("HF_ENDPOINT", "https://huggingface.co").rstrip("/"),
+                    )
                     with s.get(
                         u,
                         headers={"Range": f"bytes={offset}-"} if offset else {},

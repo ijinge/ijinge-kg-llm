@@ -99,7 +99,9 @@ class Graph:
     def eval(self, b, p):
         # Bind to the latest entity of the specified type, or the current node.
         role = p.get("role", "current")
-        if role == "current":
+        if role == "candidate" and len(b) < 2:
+            return None
+        if role in ("current", "candidate"):
             v = b[-1]
         elif role == "seed":
             v = b[0]
@@ -112,14 +114,16 @@ class Graph:
             if not ids:
                 return None
             v = b[ids[-1]]
-        values = self.adj.get(v, {}).get(p["attr"], ())
+        attr = self.schema.get("aliases", {}).get(p["attr"], p["attr"])
+        values = self.adj.get(v, {}).get(attr, ())
         if not values:
             return None
         op = p["op"]
         val = p["value"]
-        if op=="year":
+        if op == "year":
             import re
-            years=[x[:4] for x in values if re.match(r"^[0-9]{4}(?:-|$)",x)]
+
+            years = [x[:4] for x in values if re.match(r"^[0-9]{4}(?:-|$)", x)]
             return val in years if years else None
         if op in ["eq", "ne"]:
             present = any(x.casefold() == val.casefold() for x in values)

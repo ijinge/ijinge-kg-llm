@@ -3,7 +3,8 @@
 import argparse, subprocess, time, socket
 from pathlib import Path
 import requests
-from .views import generate, port
+from .views import generate, port, cache
+from .data import read, key
 
 
 def main():
@@ -14,12 +15,30 @@ def main():
     p.add_argument("--include-test", action="store_true")
     p.add_argument("--gpu-layers", type=int, default=99)
     a = p.parse_args()
+    tasks = [("train", a.limit), ("validation", a.eval_limit)]
+    if a.include_test:
+        tasks.append(("test", a.eval_limit))
+
+    def complete(split, n):
+        have = cache(a.name, split)
+        return all(
+            have.get(key(q), {}).get("valid") for q in read(a.name, split, n, True)
+        )
+
+    if all(complete(split, n) for split, n in tasks):
+        print("Reusing local views", a.name)
+        return
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", port()))
     model = next(Path("models/qwen").glob("*00001*.gguf"))
-    import shutil,os
-    binary = "models/llama/llama-server.exe" if os.name=="nt" else (shutil.which("llama-server") or "models/llama/llama-server")
-    exe=Path(os.environ.get("LLAMA_SERVER",binary)).resolve(strict=True)
+    import shutil, os
+
+    binary = (
+        "models/llama/llama-server.exe"
+        if os.name == "nt"
+        else (shutil.which("llama-server") or "models/llama/llama-server")
+    )
+    exe = Path(os.environ.get("LLAMA_SERVER", binary)).resolve(strict=True)
     Path("logs").mkdir(exist_ok=True)
     cmd = [
         str(exe),
@@ -70,4 +89,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
