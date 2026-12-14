@@ -13,6 +13,8 @@ bash scripts/setup.sh
 bash scripts/lab.sh smoke
 ```
 
+安装脚本默认从[清华 PyPI 镜像](https://mirrors.tuna.tsinghua.edu.cn/help/pypi/)安装通用 Python 依赖，并将这个源用于 uv 创建环境时的种子包。已有的项目环境会复用。脚本不写入全局 pip 配置。临时切回 PyPI 官方源可用 `KGQA_PYPI_INDEX=https://pypi.org/simple bash scripts/setup.sh`。日志中的第 2 步使用 PyPI 镜像，第 3 步使用独立的 PyTorch CUDA 源。模型与数据由单独的下载脚本处理。
+
 默认 PyTorch 2.8.0 使用 cu128。可按服务器驱动调整 TORCH_INDEX。视图提取需要支持 CUDA 的 llama-server。已有程序可设 LLAMA_SERVER 为绝对路径，或放在 PATH。未找到时脚本用 git、cmake、C++ 编译器和带 nvcc 的 CUDA Toolkit 从固定版本 b7550 编译，默认 CUDA_ARCH=86。编译时出现内存不足可设 BUILD_JOBS=2。若只有驱动而没有编译器，可先运行 bash scripts/setup.sh --check-only 检查 PyTorch、图谱模式及单元测试，再配置已有的 llama-server。
 
 下载脚本默认从 Hugging Face、GitHub 下载公开数据，使用大小及 SHA-256 校验，支持续传。环境需要镜像时可设 HF_ENDPOINT。若文件内容不一致，先确认版本。训练、验证、测试题号清单分别来自同一 RoG 转换版本。测试数据按需下载。权重、子图、问答内容和运行结果不随 Git 上传。
