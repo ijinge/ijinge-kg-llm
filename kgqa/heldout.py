@@ -6,6 +6,7 @@ import torch
 from .encoder import Encoder
 from .model import Reasoner
 from .run import evaluate
+from .progress import report, set_job
 from evaluation.score import run as score
 
 
@@ -34,7 +35,9 @@ def main():
     gold = jobs[0][0] / "test_gold.jsonl"
     pred = folder / "test_predictions.jsonl"
     with pred.open("wb") as out:
-        for job, cfg in jobs:
+        for i, (job, cfg) in enumerate(jobs, 1):
+            set_job(cfg.arm, cfg.seed)
+            report(f"heldout {i}/{len(jobs)} {job.name}")
             done = job / "heldout.json"
             if not done.exists():
                 model = Reasoner(enc.dim, cfg.hidden).to(cfg.device)
@@ -48,6 +51,7 @@ def main():
             if gold.read_bytes() != (job / "test_gold.jsonl").read_bytes():
                 raise ValueError("gold mismatch")
             out.write((job / "test_predictions.jsonl").read_bytes())
+    report("scoring test, paired bootstrap reps=10000")
     score(gold, pred, folder / "test", jobs[0][1].k, plan["seeds"], plan["arms"], 10000)
 
 

@@ -4,7 +4,8 @@ import argparse, json, random, time
 from pathlib import Path
 import numpy as np
 import torch
-from .data import read, schema
+from .data import read, schema, count
+from .progress import Progress, report, set_job
 from .graph import Graph, targets
 from .encoder import Encoder
 from .prepare import prepare, fields, content
@@ -18,14 +19,27 @@ def dump(f, z):
     f.write(json.dumps(z, ensure_ascii=False) + "\n")
 
 
+def feedback_counts(states, supervised, relations):
+    observable = masked = False
+    for seed, prefix, _, counts, rho in states:
+        key = (seed, tuple(prefix))
+        if key in supervised and rho[0] + rho[1] > 0:
+            observable = True
+        if key in relations and any(not all(mask) for mask, _ in counts):
+            masked = True
+    return observable, masked
+
+
 def thresholds(cfg, ids, get, out):
     x = []
     y = []
-    for k in ids:
+    progress = Progress("thresholds", len(ids))
+    for i, k in enumerate(ids, 1):
         for s, a, status, paths in get(k)["groups"]:
             for p, v, t in paths:
                 x.append(v)
                 y.append(t)
+        progress.update(i)
     if not x:
         raise RuntimeError("no executable paths")
     tx = float(np.quantile(x, cfg.qx)) if cfg.qx else -1.0
@@ -45,10 +59,14 @@ def thresholds(cfg, ids, get, out):
         view_questions=0,
         predicate_questions=0,
         observable_questions=0,
+        supervised_observable_questions=0,
+        supervised_mask_questions=0,
     )
+    progress = Progress("labels", len(ids))
     with (out / "supervision.jsonl").open("w", encoding="utf8") as f:
-        for k in ids:
+        for i, k in enumerate(ids, 1):
             z = get(k)
+            supervised, relations = set(), set()
             stats["view_questions"] += bool(z["items"])
             stats["predicate_questions"] += any("predicate" in m for m in z["items"])
             stats["observable_questions"] += any(
@@ -61,6 +79,9 @@ def thresholds(cfg, ids, get, out):
                 stats["kept"] += len(kept)
                 tags = list(targets([(s, a, status, paths)], cfg.arm, tx, ty))
                 for _, u, b, r, w in tags:
+                    supervised.add((s, u))
+                    if r:
+                        relations.add((s, u))
                     stats["end" if b else "rel" if r else "later" if u else "root"] += 1
                 dump(
                     f,
@@ -74,6 +95,12 @@ def thresholds(cfg, ids, get, out):
                         tags=len(tags),
                     ),
                 )
+            # Count only prefixes used by this training arm, before view dropout.
+            if cfg.arm not in "ABS":
+                observable, masked = feedback_counts(z["states"], supervised, relations)
+                stats["supervised_observable_questions"] += observable
+                stats["supervised_mask_questions"] += masked
+            progress.update(i)
     (out / "stats.json").write_text(json.dumps(stats, indent=2))
     print("train labels", stats, flush=True)
     return tx, ty
@@ -96,6 +123,8 @@ def evaluate(cfg, net, enc, split, out=None):
                 )
                 for p in ("gold", "predictions", "paths")
             ]
+        phase = ("export " if out else "eval ") + split
+        progress = Progress(phase, count(cfg.name, split, cfg.eval_limit))
         for q in read(cfg.name, split, cfg.eval_limit):
             g = Graph(q["graph"], sc)
             items = content(q, views, cfg.views) if cfg.arm not in "AB" else []
@@ -114,6 +143,7 @@ def evaluate(cfg, net, enc, split, out=None):
                 )
                 dump(pred, dict(**head, arm=cfg.arm, seed=cfg.seed, paths=answers))
                 dump(paths, dict(**head, ranking=ranking, ms=times[-1]))
+            progress.update(len(results))
     if not results:
         raise RuntimeError("no evaluation questions")
     return dict(
@@ -151,6 +181,7 @@ def run(cfg):
     out.mkdir(exist_ok=False, parents=True)
     print(out, flush=True)
     (out / "config.json").write_text(json.dumps(vars(cfg), indent=2))
+    set_job(cfg.arm, cfg.seed)
     enc = Encoder(cfg.encoder, cfg.device)
     ids, get = prepare(cfg, enc)
     tx, ty = thresholds(cfg, ids, get, out)
@@ -167,6 +198,7 @@ def run(cfg):
             rng.shuffle(order)
             total = 0.0
             used = 0
+            progress = Progress(f"train epoch {ep + 1}/{cfg.epochs}", len(order))
             for i in range(0, len(order), cfg.batch):
                 batch = order[i : i + cfg.batch]
                 opt.zero_grad(set_to_none=True)
@@ -186,6 +218,8 @@ def run(cfg):
                         net.parameters(), 5.0, error_if_nonfinite=True
                     )
                     opt.step()
+                done = i + len(batch)
+                progress.update(done, f"loss={total / done:.6f} used={used}")
             if not used:
                 raise RuntimeError("no training labels for this arm")
             val = evaluate(cfg, net, enc, "validation")
@@ -205,6 +239,9 @@ def run(cfg):
                 torch.save(net.state_dict(), out / "best.pt")
             else:
                 stale += 1
+            report(
+                f"epoch {ep + 1} val_F1={val['f1']:.4f} best={best:.4f} stale={stale}/{cfg.patience}"
+            )
             if stale >= cfg.patience:
                 break
     net.load_state_dict(

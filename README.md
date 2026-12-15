@@ -65,6 +65,35 @@ TAG=main_v1 bash scripts/lab.sh test
 
 默认 GPU 0 运行 WebQSP，GPU 1 运行 CWQ，使用不同的本地端口。GPUS="2 3" 可更换编号，GPUS=0 会按顺序在一张卡上运行。进程独立，显存不合并。DRY_RUN=1 bash scripts/lab.sh core 可预览分配。服务器由调度器分配卡时要将 GPUS 设置成获准使用的实际设备编号。日志见 logs/标签_数据集.log。两组数据独立运行，较小的数据集通常先完成。
 
+## 实时监控
+
+在服务器项目目录另开一个终端。监控只读取日志和已有结果，使用 nvidia-smi 读取整卡的利用率和显存。无需新增依赖、开端口或启动第二份训练。
+
+```bash
+# 监控指定标签，按 Ctrl+C 退出监控，训练继续
+bash scripts/lab.sh watch smoke
+# 查看一次
+bash scripts/lab.sh status pilot
+# 使用自定义 TAG 时填标签名
+bash scripts/lab.sh watch main_v1 --interval 10
+# 不指定标签时使用 TAG 环境变量，未设置时选最近更新的启动器日志
+bash scripts/lab.sh watch
+```
+
+想断开 SSH 后继续跑，可以用以下命令启动一次小样本实验。已有同标签任务运行时直接监控即可。
+
+```bash
+mkdir -p logs
+nohup bash scripts/lab.sh pilot >logs/pilot_console.log 2>&1 < /dev/null &
+bash scripts/lab.sh watch pilot
+```
+
+- 界面默认每 5 秒刷新。长阶段每隔约 10 秒在一题或一个批次结束时写入日志。百分比和 ETA 只针对当前阶段。Qwen 进度包含复用的缓存。若长时间无更新，查看对应日志和 GPU 利用率。单道大图遍历和模型加载期间也可能没有新输出。
+- 启动器日志记录下载校验和编译过程。训练日志分别保存在 `logs/<TAG>_webqsp.log` 和 `logs/<TAG>_cwq.log`。A-13 表示 A 组、种子 13。loss 为当前轮截至该批的平均损失，val_F1 和 best 来自已完成的验证。已保存计数包含同标签复用的结果。测试模式只统计 heldout.json。
+- 旧版本启动的任务只能读取原有日志与结果。进程状态、阶段进度和新增计数以新版启动的任务为准。监控不会自动重启任务。
+- D 组展示一份训练集统计。可映射条件为含可执行谓词的问题数。监督位置可判定为有标签的前缀中至少有一条记录的合取结果为满足或违反的问题数。关系掩码生效为有关系标签的前缀中至少一条记录移除一次性条件的问题数。两项均在随机视图屏蔽前统计，不能据此推断实际排序变化。仅继续标签按起点和非起点分别计数，单位为标签。旧统计缺字段时显示问号。
+- 若 pilot 中非起点标签仍稀少，可另用 `TAG=pilot_extra1 EXTRA=1 bash scripts/lab.sh pilot` 对照候选范围。若可判定题数很少，先核查 `configs/freebase.json` 的规则和子图属性。不要把小样本的计数当作正式性能结果。
+
 ## 省去重复训练的比较方案
 
 | 组 | 网络 | 监督 |

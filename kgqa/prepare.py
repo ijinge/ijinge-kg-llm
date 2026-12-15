@@ -1,5 +1,6 @@
 import json, sqlite3, hashlib
-from .data import read, schema, key
+from .data import read, schema, key, count
+from .progress import Progress
 from .graph import Graph
 from .views import cache, parse
 from .encoder import reltext, pathtext
@@ -97,6 +98,7 @@ def prepare(cfg, enc):
     ids = []
     import zlib
 
+    progress = Progress("prepare train", count(cfg.name, "train", cfg.limit))
     for i, q in enumerate(read(cfg.name, "train", cfg.limit)):
         items = content(q, views, cfg.views)
         k = hashlib.sha256(
@@ -112,8 +114,7 @@ def prepare(cfg, enc):
                     "insert into records values(?,?)",
                     (k, zlib.compress(json.dumps(row, ensure_ascii=False).encode(), 1)),
                 )
-        if (i + 1) % 50 == 0:
-            print("prepared", i + 1, flush=True)
+        progress.update(i + 1)
 
     def get(k):
         return json.loads(

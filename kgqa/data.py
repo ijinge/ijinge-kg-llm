@@ -27,6 +27,23 @@ def public_files(name, split, limit=0):
     return files
 
 
+@lru_cache(None)
+def count(name, split, limit):
+    """Read Parquet metadata without materializing the graph or the answers."""
+    if name == "domain":
+        with open(f"data/domain/{split}.jsonl", "rb") as f:
+            n = sum(1 for _ in f)
+    else:
+        import duckdb
+
+        paths = [str(p) for p in public_files(name, split, limit)]
+        with duckdb.connect() as con:
+            n = con.execute("select count(*) from read_parquet(?)", [paths]).fetchone()[
+                0
+            ]
+    return min(n, limit) if limit else n
+
+
 def read(name, split, limit=0, meta=False):
     """Never load answer fields into the model input."""
     if name == "domain":

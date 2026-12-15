@@ -6,6 +6,11 @@ mode=${1:-smoke}
 tag=${TAG:-$mode}
 if [[ "$mode" == test ]]; then tag=${TAG:-full}; fi
 py=${KGQA_PYTHON:-.venv/bin/python}
+if [[ "$mode" == status || "$mode" == watch ]]; then
+ shift
+ if [[ "$mode" == watch ]]; then set -- --watch "$@"; fi
+ exec "$py" -m kgqa.monitor "$@"
+fi
 mkdir -p logs runs
 read -r -a cards <<< "${GPUS:-0 1}"
 [[ ${#cards[@]} -gt 0 ]] || { echo "Set GPUS"; exit 2; }
@@ -29,10 +34,16 @@ case "$mode" in
    arms=(A B C D S U V); seeds=(13 37 73)
    view+=(--include-test)
    ;;
- *) echo "usage: bash scripts/lab.sh smoke|pilot|core|full|test" >&2; exit 2;;
+ *) echo "usage: bash scripts/lab.sh smoke|pilot|core|full|test or status|watch [tag]" >&2; exit 2;;
 esac
 # Complete downloads once, before starting either GPU worker.
 if [[ "${DRY_RUN:-0}" != 1 ]]; then
+ export PYTHONUNBUFFERED=1
+ session="$$-$(date +%s)"
+ exec > >(tee "logs/${tag}_launcher.log") 2>&1
+ echo "session=$session mode=$mode tag=$tag pid=$$"
+ trap 'echo "launcher_exit=$?"' EXIT
+ echo "Monitor from another terminal: bash scripts/lab.sh watch $tag"
  assets=(train validation e5 qwen)
  if [[ "$mode" == smoke || "$mode" == pilot ]]; then assets+=(--first-shard); fi
  if [[ "$mode" == test ]]; then assets+=(test); fi
@@ -60,11 +71,14 @@ worker() {
  fi
  "$py" -m kgqa.matrix "$dataset" --tag "$tag" --arms "${arms[@]}" --seeds "${seeds[@]}" "${opts[@]}"
 }
-runset() {
+runset() (
  if [[ "${DRY_RUN:-0}" == 1 ]]; then worker "$@";else
-   worker "$@" >"logs/${tag}_$1.log" 2>&1
+   exec >"logs/${tag}_$1.log" 2>&1
+   echo "session=$session pid=$BASHPID gpu=$2"
+   trap 'echo "worker_exit=$?"' EXIT
+   worker "$@"
  fi
-}
+)
 if [[ ${#cards[@]} -eq 1 ]];then
  runset webqsp "${cards[0]}" 18765
  runset cwq "${cards[0]}" 18766

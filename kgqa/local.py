@@ -5,6 +5,7 @@ from pathlib import Path
 import requests
 from .views import generate, port, cache
 from .data import read, key
+from .progress import report
 
 
 def main():
@@ -30,6 +31,7 @@ def main():
             have.get(key(q), {}).get("valid") for q in read(a.name, split, n, True)
         )
 
+    report(f"Checking view cache for {a.name}")
     if all(complete(split, n) for split, n in tasks):
         print("Reusing local views", a.name)
         return
@@ -71,6 +73,7 @@ def main():
     ]
     s = requests.Session()
     s.trust_env = False
+    report(f"Starting Qwen, see logs/llama-{a.name}.log")
     with open(f"logs/llama-{a.name}.log", "w") as f:
         proc = subprocess.Popen(
             cmd,

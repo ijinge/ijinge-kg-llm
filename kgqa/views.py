@@ -2,7 +2,8 @@
 
 import argparse, json, re, time, os
 from pathlib import Path
-from .data import read, key, schema
+from .data import read, key, schema, count
+from .progress import Progress
 
 KINDS = ["topic", "target", "middle", "exclude", "required"]
 PROMPT = """Extract the relation requested by a knowledge graph question. Do not answer.
@@ -77,10 +78,14 @@ def generate(name, split, limit):
     session = requests.Session()
     session.trust_env = False
     url = f"http://127.0.0.1:{port()}/v1/chat/completions"
+    progress = Progress("Qwen " + split, count(name, split, limit))
+    reused = invalid = 0
     with p.open("a", encoding="utf8") as f:
-        for q in read(name, split, limit, True):
+        for i, q in enumerate(read(name, split, limit, True), 1):
             k = key(q)
             if k in data and data[k].get("valid"):
+                reused += 1
+                progress.update(i, f"cached={reused} invalid={invalid}")
                 continue
             t = time.time()
             payload = {
@@ -118,7 +123,8 @@ def generate(name, split, limit):
             )
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
             f.flush()
-            print(q["id"], len(items), valid, round(row["seconds"], 2), flush=True)
+            invalid += int(not valid)
+            progress.update(i, f"cached={reused} invalid={invalid}")
 
 
 if __name__ == "__main__":

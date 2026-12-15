@@ -3,6 +3,7 @@
 import argparse, sys, json, subprocess, itertools
 from pathlib import Path
 from evaluation.score import run as score
+from .progress import report
 
 
 def main():
@@ -42,8 +43,11 @@ def main():
     for seed, arm in itertools.product(args.seeds, args.arms):
         base = folder / f"{arm}-{seed}"
         jobs.append(base)
+        label = f"job {len(jobs)}/{len(args.seeds)*len(args.arms)} {base.name}"
         if (base / "scores.json").exists():
+            report(label + " cached")
             continue
+        report(label + " starting")
         if base.exists():
             from datetime import datetime
 
@@ -80,7 +84,9 @@ def main():
                 if (base / (split + "_gold.jsonl")).read_bytes() != gold.read_bytes():
                     raise ValueError("gold mismatch")
                 f.write((base / (split + "_predictions.jsonl")).read_bytes())
+        report(f"scoring {split}, paired bootstrap reps={args.reps}")
         score(gold, pred, folder / split, k, args.seeds, args.arms, args.reps)
+        report(f"saved {folder / split / 'scores.csv'}")
 
 
 if __name__ == "__main__":
