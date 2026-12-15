@@ -9,6 +9,8 @@ import sys
 import time
 from pathlib import Path
 
+from .progress import bar
+
 
 def read_json(path):
     try:
@@ -90,16 +92,18 @@ def metrics(folder, heldout=False):
         jobs = sorted(
             p.parent
             for p in folder.glob("*-*/config.json")
-            if re.fullmatch(r"[ABCDSUV]-\d+", p.parent.name)
+            if re.fullmatch(r"[ABCDSUVPRT]-\d+", p.parent.name)
         )
     if not jobs:
         return []
     scores = {}
     current = []
+    peak = 0
     stats = {}
     for job in jobs:
         result = read_json(job / ("heldout.json" if heldout else "scores.json"))
         score = result if heldout else result.get("validation", {})
+        peak = max(peak, result.get("peak_MiB", 0))
         if "f1" in score:
             scores[job.name] = score["f1"]
         elif not heldout:
@@ -126,10 +130,13 @@ def metrics(folder, heldout=False):
                 stats = {}
     phase = "测试" if heldout else "验证"
     total = len(jobs) if plan else "?"
+    overall = bar(len(scores), total) + " " if plan else ""
     output = [
-        f"{phase}已保存 {len(scores)}/{total}  F1 "
+        f"{overall}{phase}已保存 {len(scores)}/{total}  F1 "
         + "  ".join(f"{key}={value:.4f}" for key, value in scores.items())
     ]
+    if peak:
+        output.append(f"已完成任务的 PyTorch 峰值显存 {peak:.1f} MiB")
     output.extend(current)
     if stats:
         n = stats["questions"]
@@ -139,6 +146,13 @@ def metrics(folder, heldout=False):
             f"关系掩码生效 {stats.get('supervised_mask_questions', '?')}/{n}  "
             f"仅继续标签 起点={stats['root']} 非起点={stats['later']}"
         )
+        if "structural_contrast_questions" in stats:
+            output.append(
+                f"D 组  参与训练 {stats['train_questions']}/{n}  "
+                f"降权补回 {stats['rescued_questions']}  "
+                f"分叉后有标签 {stats['postfork_questions']}  "
+                f"候选结构特征有差异 {stats['structural_contrast_questions']}/{n}"
+            )
     return output
 
 
@@ -182,7 +196,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("tag", nargs="?", default=os.getenv("TAG"))
     parser.add_argument("--watch", action="store_true")
-    parser.add_argument("--interval", type=int, default=5)
+    parser.add_argument("--interval", type=int, default=2)
     args = parser.parse_args()
     if args.interval < 1:
         parser.error("interval must be >= 1")

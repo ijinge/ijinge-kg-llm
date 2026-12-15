@@ -5,6 +5,7 @@ from pathlib import Path
 import torch
 from .encoder import Encoder
 from .model import Reasoner
+from .graph import structural
 from .run import evaluate
 from .progress import report, set_job
 from evaluation.score import run as score
@@ -40,7 +41,7 @@ def main():
             report(f"heldout {i}/{len(jobs)} {job.name}")
             done = job / "heldout.json"
             if not done.exists():
-                model = Reasoner(enc.dim, cfg.hidden).to(cfg.device)
+                model = Reasoner(enc.dim, cfg.hidden, structural(cfg)).to(cfg.device)
                 model.load_state_dict(
                     torch.load(
                         job / "best.pt", weights_only=True, map_location=cfg.device

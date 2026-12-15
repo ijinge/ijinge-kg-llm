@@ -6,6 +6,7 @@ from collections import defaultdict
 import json, torch
 from .graph import Graph
 from .model import Reasoner
+from .graph import structural
 from .data import read, schema
 from .encoder import Encoder
 from .engine import State
@@ -20,7 +21,7 @@ def replay(run, reference, split):
     if split == "test" and not cfg.test and not (run / "heldout.json").is_file():
         raise ValueError("locked test run required")
     enc = Encoder(cfg.encoder, cfg.device)
-    m = Reasoner(enc.dim, cfg.hidden).to(cfg.device)
+    m = Reasoner(enc.dim, cfg.hidden, structural(cfg)).to(cfg.device)
     m.load_state_dict(
         torch.load(run / "best.pt", map_location=cfg.device, weights_only=True)
     )
@@ -55,7 +56,10 @@ def replay(run, reference, split):
                 if not rels or len(u) >= cfg.H:
                     raise ValueError("reference must mark forced decisions")
                 mask, rho = g.features(rows, net.items, cfg.arm not in "ABS")
-                delta, pi, gate = net.step(s, u, rels, mask, rho)
+                neighborhood = g.neighborhood(rows, rels) if structural(cfg) else None
+                delta, pi, gate = net.step(
+                    s, u, rels, mask, rho, neighborhood=neighborhood
+                )
                 z = dict(
                     dataset=cfg.name,
                     qid=q["id"],

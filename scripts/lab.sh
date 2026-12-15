@@ -3,8 +3,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mode=${1:-smoke}
-tag=${TAG:-$mode}
-if [[ "$mode" == test ]]; then tag=${TAG:-full}; fi
+method=${METHOD:-v2}
+case "$method" in
+ v1) suffix="";;
+ v2) suffix="_v2";;
+ *) echo "METHOD must be v1 or v2" >&2; exit 2;;
+esac
+tag=${TAG:-${mode}${suffix}}
+if [[ "$mode" == test ]]; then tag=${TAG:-full${suffix}}; fi
 py=${KGQA_PYTHON:-.venv/bin/python}
 if [[ "$mode" == status || "$mode" == watch ]]; then
  shift
@@ -19,14 +25,20 @@ arms=(A D S U)
 seeds=(13)
 opts=("--extra=${EXTRA:-0}" "--qx=${QX:-0.25}" "--qy=${QY:-0.25}" "--H=${DEPTH:-4}" "--device=cuda")
 view=()
+if [[ "$method" == v2 ]]; then opts+=(--method=v2); fi
 case "$mode" in
  smoke)
    opts+=(--limit=12 --eval-limit=4 --beam=3 --k=3 --epochs=1 --reps=100)
    view+=(--limit 12 --eval-limit 4)
    ;;
  pilot)
-   opts+=(--limit=256 --eval-limit=64 --epochs=3)
-   view+=(--limit 256 --eval-limit 64)
+   train_n=${PILOT_LIMIT:-256}
+   epochs=${PILOT_EPOCHS:-3}
+   [[ "$train_n" =~ ^[1-9][0-9]*$ && "$epochs" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid pilot size"; exit 2; }
+   opts+=("--limit=$train_n" --eval-limit=64 "--epochs=$epochs")
+   view+=(--limit "$train_n" --eval-limit 64)
+   if [[ "$method" == v2 ]]; then arms+=(P R T); fi
+   if [[ "${ALL_ARMS:-0}" == 1 ]]; then arms+=(B C V); fi
    ;;
  core) seeds=(13 37 73);;
  full) arms=(A B C D S U V); seeds=(13 37 73);;
@@ -36,16 +48,27 @@ case "$mode" in
    ;;
  *) echo "usage: bash scripts/lab.sh smoke|pilot|core|full|test or status|watch [tag]" >&2; exit 2;;
 esac
+if [[ "$method" == v2 && ( "$mode" == full || "$mode" == test ) ]]; then arms+=(P R T); fi
 # Complete downloads once, before starting either GPU worker.
 if [[ "${DRY_RUN:-0}" != 1 ]]; then
  export PYTHONUNBUFFERED=1
+ if [[ -t 1 && "${LIVE:-1}" != 0 ]]; then live=1; exec 3>&1; else live=0; fi
+ monitor_pid=""
  session="$$-$(date +%s)"
  exec > >(tee "logs/${tag}_launcher.log") 2>&1
  echo "session=$session mode=$mode tag=$tag pid=$$"
- trap 'echo "launcher_exit=$?"' EXIT
+ on_exit() {
+   local rc=$?
+   if [[ -n "${monitor_pid:-}" ]]; then
+     kill "$monitor_pid" 2>/dev/null || true
+     wait "$monitor_pid" 2>/dev/null || true
+   fi
+   echo "launcher_exit=$rc"
+ }
+ trap on_exit EXIT
  echo "Monitor from another terminal: bash scripts/lab.sh watch $tag"
  assets=(train validation e5 qwen)
- if [[ "$mode" == smoke || "$mode" == pilot ]]; then assets+=(--first-shard); fi
+ if [[ "$mode" == smoke || ( "$mode" == pilot && "${train_n:-0}" -le 256 ) ]]; then assets+=(--first-shard); fi
  if [[ "$mode" == test ]]; then assets+=(test); fi
  if [[ ! -s configs/ontology.json ]]; then assets+=(schema); fi
  if [[ "${KGQA_OFFLINE:-0}" == 1 ]]; then assets+=(--check); fi
@@ -58,6 +81,10 @@ if [[ "${DRY_RUN:-0}" != 1 ]]; then
    break
  done
  echo "Inputs ready. Worker logs: logs/${tag}_{webqsp,cwq}.log"
+ if [[ "$live" == 1 ]]; then
+   "$py" -m kgqa.monitor "$tag" --watch >&3 &
+   monitor_pid=$!
+ fi
 fi
 worker() {
  local dataset=$1
@@ -89,6 +116,12 @@ else
  wait "$a" || failed=1
  wait "$b" || failed=1
  if [[ "$failed" != 0 ]];then echo "Check logs/${tag}_*.log" >&2;exit 1;fi
+fi
+if [[ -n "${monitor_pid:-}" ]]; then
+ kill "$monitor_pid" 2>/dev/null || true
+ wait "$monitor_pid" 2>/dev/null || true
+ monitor_pid=""
+ "$py" -m kgqa.monitor "$tag" >&3 || true
 fi
 echo "Finished $tag"
 

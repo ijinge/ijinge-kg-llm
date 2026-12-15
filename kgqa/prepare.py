@@ -1,7 +1,7 @@
 import json, sqlite3, hashlib
 from .data import read, schema, key, count
 from .progress import Progress
-from .graph import Graph
+from .graph import Graph, extended
 from .views import cache, parse
 from .encoder import reltext, pathtext
 from collections import Counter
@@ -59,6 +59,7 @@ def build(q, items, enc, cfg, sc):
     ]
     # Group identical binding masks. Store each prefix only once per question and seed.
     states = []
+    structure = []
     seen = set()
     for seed, a, status, candidates in groups:
         for path, x, y in candidates:
@@ -70,9 +71,17 @@ def build(q, items, enc, cfg, sc):
                 rows = g.replay(seed, prefix)
                 masks, rho = g.features(rows, items)
                 cnt = Counter(tuple(m) for m in masks)
-                states.append((seed, prefix, g.relations(rows), list(cnt.items()), rho))
+                rels = g.relations(rows)
+                states.append((seed, prefix, rels, list(cnt.items()), rho))
+                if extended(cfg):
+                    structure.append(g.neighborhood(rows, rels))
     return dict(
-        id=q["id"], question=q["question"], items=items, groups=groups, states=states
+        id=q["id"],
+        question=q["question"],
+        items=items,
+        groups=groups,
+        states=states,
+        structure=structure,
     )
 
 
@@ -88,7 +97,7 @@ def prepare(cfg, enc):
         cfg.device,
         cfg.views,
         sc,
-        "prepare-v2",
+        "prepare-v3-structure" if extended(cfg) else "prepare-v2",
     ]
     tag = hashlib.sha256(json.dumps(token, sort_keys=True).encode()).hexdigest()[:16]
     db = sqlite3.connect(f"data/train-{tag}.sqlite")

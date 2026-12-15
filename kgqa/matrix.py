@@ -11,7 +11,7 @@ def main():
     p.add_argument("name", choices=["webqsp", "cwq", "domain"])
     p.add_argument("--tag", required=True)
     p.add_argument(
-        "--arms", nargs="+", default=list("DSUCVAB"), choices=list("ABCDSUV")
+        "--arms", nargs="+", default=list("DSUCVAB"), choices=list("ABCDSUVPRT")
     )
     p.add_argument("--seeds", nargs="+", type=int, default=[13, 37, 73])
     p.add_argument("--reps", type=int, default=10000)
@@ -43,7 +43,7 @@ def main():
     for seed, arm in itertools.product(args.seeds, args.arms):
         base = folder / f"{arm}-{seed}"
         jobs.append(base)
-        label = f"job {len(jobs)}/{len(args.seeds)*len(args.arms)} {base.name}"
+        label = f"job {len(jobs)}/{len(args.seeds) * len(args.arms)} {base.name}"
         if (base / "scores.json").exists():
             report(label + " cached")
             continue

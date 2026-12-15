@@ -119,6 +119,9 @@ def run(gold, preds, out, k, seeds, arms, reps):
                 "D-A",
                 "D-C-B+A",
                 "D-R",
+                "D-P",
+                "D-T",
+                "T-R",
             ]
             for pair in pairs:
                 letters = pair[::2]

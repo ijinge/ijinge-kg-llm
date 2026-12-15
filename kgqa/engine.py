@@ -1,6 +1,6 @@
 import math, torch
 from .model import loss_term
-from .graph import targets
+from .graph import targets, structural
 from .encoder import reltext
 from collections import defaultdict
 
@@ -32,7 +32,7 @@ class State:
             )
         return self.hidden[s, u]
 
-    def step(self, s, u, rels, masks, rho, weights=None):
+    def step(self, s, u, rels, masks, rho, weights=None, neighborhood=None):
         if self.arm in "ABS":
             masks = [[True] * len(self.items)]
             rho = [0.0, 0.0, 0.0]
@@ -47,6 +47,7 @@ class State:
             self.q.new_tensor(rho),
             self.fixed,
             weights,
+            neighborhood,
         )
 
 
@@ -56,10 +57,10 @@ def train_loss(net, enc, z, cfg, tx, ty):
         items = []
     state = State(net, enc, z["question"], items, cfg.arm, cfg.fixed_gate)
     labels = defaultdict(list)
-    for s, u, end, r, w in targets(z["groups"], cfg.arm, tx, ty):
+    for s, u, end, r, w in targets(z["groups"], cfg.arm, tx, ty, cfg.method):
         labels[s, u].append((end, r, w))
     terms = []
-    for s, path, rels, counts, rho in z["states"]:
+    for idx, (s, path, rels, counts, rho) in enumerate(z["states"]):
         u = tuple(path)
         if (s, u) not in labels:
             continue
@@ -68,7 +69,8 @@ def train_loss(net, enc, z, cfg, tx, ty):
             masks = [[]]
             rho = [0.0, 0.0, 0.0]
             weights = None
-        delta, pi, g = state.step(s, u, rels, masks, rho, weights)
+        neighborhood = z["structure"][idx] if structural(cfg) else None
+        delta, pi, g = state.step(s, u, rels, masks, rho, weights, neighborhood)
         for end, r, w in labels[s, u]:
             terms.append(w * loss_term(delta, pi, end, rels.index(r) if r else None))
     if not terms:
@@ -86,7 +88,8 @@ def search(net, enc, g, question, seeds, items, cfg):
         for score, s, u, rows in beam:
             rs = g.relations(rows)
             masks, rho = g.features(rows, st.items, cfg.arm not in "ABS")
-            logit, pi, gate = st.step(s, u, rs, masks, rho)
+            neighborhood = g.neighborhood(rows, rs) if structural(cfg) else None
+            logit, pi, gate = st.step(s, u, rs, masks, rho, neighborhood=neighborhood)
             logend = torch.nn.functional.logsigmoid(logit).item() if rs else 0.0
             final.append(
                 dict(

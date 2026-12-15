@@ -21,7 +21,7 @@ def test():
         p = Path(tmp)
         a = p / "r"
         b = p / "p"
-        arms = list("ABCDSUV")
+        arms = list("ABCDSUVPRT")
         seeds = [13, 37, 73]
         g = [
             dict(dataset="test", qid=str(i), cluster=str(i // 2), gold=["x"])
@@ -52,6 +52,12 @@ def test():
             )
             == 1
         )
+        assert {r["arm_or_difference"] for r in rows(p / "scores.csv")} >= {
+            "D-P",
+            "D-T",
+            "T-R",
+            "D-R",
+        }
         dump(b, z[:-1])
         try:
             score.run(a, b, p, 5, seeds, arms, 100)

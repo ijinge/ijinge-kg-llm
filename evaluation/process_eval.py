@@ -138,7 +138,14 @@ def run(ref, pred, out, arms, seeds, reps):
                     w.writerow([*head, a, s, x.mean(), "", ""])
                 M[a] = arr.mean(0)
                 w.writerow([*head, a, "mean", M[a].mean(), "", ""])
-            for a, b in [("D", "S"), ("D", "U")]:
+            for a, b in [
+                ("D", "S"),
+                ("D", "U"),
+                ("D", "P"),
+                ("D", "R"),
+                ("D", "T"),
+                ("T", "R"),
+            ]:
                 if a in M and b in M:
                     delta = M[a] - M[b]
                     ci = paired(delta[:, None], [clusters[d, q] for q in qs], reps)

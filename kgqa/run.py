@@ -6,7 +6,7 @@ import numpy as np
 import torch
 from .data import read, schema, count
 from .progress import Progress, report, set_job
-from .graph import Graph, targets
+from .graph import Graph, path_labels, select_paths, structural
 from .encoder import Encoder
 from .prepare import prepare, fields, content
 from .views import cache
@@ -61,24 +61,41 @@ def thresholds(cfg, ids, get, out):
         observable_questions=0,
         supervised_observable_questions=0,
         supervised_mask_questions=0,
+        reachable_questions=0,
+        train_questions=0,
+        strict_questions=0,
+        rescued_questions=0,
+        rescued_groups=0,
+        postfork_questions=0,
+        postfork_labels=0,
+        structural_contrast_questions=0,
+        structural_view_questions=0,
     )
     progress = Progress("labels", len(ids))
     with (out / "supervision.jsonl").open("w", encoding="utf8") as f:
         for i, k in enumerate(ids, 1):
             z = get(k)
             supervised, relations = set(), set()
+            reachable = strict = postfork = contrast = False
             stats["view_questions"] += bool(z["items"])
             stats["predicate_questions"] += any("predicate" in m for m in z["items"])
             stats["observable_questions"] += any(
                 rho[0] + rho[1] > 0 for *_, rho in z["states"]
             )
             for s, a, status, paths in z["groups"]:
-                kept = [p for p, v, t in paths if v >= tx and t >= ty]
+                reachable |= bool(paths)
+                kept, scale = select_paths(paths, cfg.arm, tx, ty, cfg.method)
+                rescued = bool(kept) and scale < 1
+                stats["rescued_groups"] += int(rescued)
+                strict |= bool(kept) and not rescued
                 stats["groups"] += 1
                 stats["empty"] += int(not kept)
                 stats["kept"] += len(kept)
-                tags = list(targets([(s, a, status, paths)], cfg.arm, tx, ty))
-                for _, u, b, r, w in tags:
+                tags = list(path_labels(kept, cfg.arm, cfg.method))
+                for u, b, r, w in tags:
+                    if cfg.arm not in "ACV" and w < 1:
+                        postfork = True
+                        stats["postfork_labels"] += 1
                     supervised.add((s, u))
                     if r:
                         relations.add((s, u))
@@ -92,9 +109,25 @@ def thresholds(cfg, ids, get, out):
                         status=status,
                         total=len(paths),
                         filtered=len(kept),
+                        scale=scale if kept else 0.0,
                         tags=len(tags),
                     ),
                 )
+            stats["reachable_questions"] += reachable
+            stats["train_questions"] += bool(supervised)
+            stats["strict_questions"] += strict
+            stats["rescued_questions"] += bool(supervised) and not strict
+            stats["postfork_questions"] += postfork
+            if structural(cfg):
+                for (s, prefix, *_), (local, _) in zip(
+                    z["states"], z["structure"], strict=True
+                ):
+                    if (s, tuple(prefix)) in relations and len(local) > 1:
+                        if any(row != local[0] for row in local[1:]):
+                            contrast = True
+                            break
+                stats["structural_contrast_questions"] += contrast
+                stats["structural_view_questions"] += contrast and bool(z["items"])
             # Count only prefixes used by this training arm, before view dropout.
             if cfg.arm not in "ABS":
                 observable, masked = feedback_counts(z["states"], supervised, relations)
@@ -155,8 +188,10 @@ def evaluate(cfg, net, enc, split, out=None):
 
 
 def run(cfg):
+    if cfg.method == "v1" and cfg.arm in "PRT":
+        raise ValueError("P/R/T controls require --method=v2")
     if cfg.views == "off" and cfg.arm not in "AB":
-        raise ValueError("C/D/S/U/V require a local LLM view cache")
+        raise ValueError(f"Arm {cfg.arm} requires a local LLM view cache")
     if cfg.encoder == "hash" and cfg.test:
         raise ValueError("hash diagnostic cannot score test")
     if cfg.test and (cfg.limit or cfg.eval_limit):
@@ -182,10 +217,12 @@ def run(cfg):
     print(out, flush=True)
     (out / "config.json").write_text(json.dumps(vars(cfg), indent=2))
     set_job(cfg.arm, cfg.seed)
+    if cfg.device == "cuda":
+        report(f"CUDA {torch.cuda.get_device_name(0)} method={cfg.method}")
     enc = Encoder(cfg.encoder, cfg.device)
     ids, get = prepare(cfg, enc)
     tx, ty = thresholds(cfg, ids, get, out)
-    net = Reasoner(enc.dim, cfg.hidden).to(cfg.device)
+    net = Reasoner(enc.dim, cfg.hidden, structural(cfg)).to(cfg.device)
     opt = torch.optim.AdamW(net.parameters(), lr=cfg.lr)
     best = -1.0
     stale = 0
@@ -260,7 +297,8 @@ def options():
     p = argparse.ArgumentParser()
     p.add_argument("name", choices=["webqsp", "cwq", "domain"])
     p.add_argument("--tag", required=True)
-    p.add_argument("--arm", choices=list("ABCDSUV"), default="D")
+    p.add_argument("--arm", choices=list("ABCDSUVPRT"), default="D")
+    p.add_argument("--method", choices=["v1", "v2"], default="v1")
     p.add_argument("--views", choices=["llm", "off"], default="llm")
     p.add_argument("--encoder", choices=["e5", "hash"], default="e5")
     p.add_argument(

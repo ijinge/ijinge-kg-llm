@@ -2,6 +2,7 @@
 
 from collections import defaultdict, deque
 import operator
+import math
 
 
 class Budget(Exception):
@@ -141,6 +142,35 @@ class Graph:
         except (ValueError, TypeError):
             return None
 
+    def neighborhood(self, rows, rels):
+        """Per-relation execution statistics. No answer or path labels are used.
+
+        Count extensions of binding records, without materializing the next hop.
+        An extension is fresh if it does not revisit this particular trajectory.
+        """
+        support, edges, fresh = defaultdict(int), defaultdict(int), defaultdict(int)
+        frontier = set()
+        for b in rows:
+            frontier.add(b[-1])
+            visited = set(b)
+            for r, ends in self.adj.get(b[-1], {}).items():
+                support[r] += 1
+                edges[r] += len(ends)
+                fresh[r] += len(ends) - len(ends & visited)
+        local = [
+            (
+                support[r] / len(rows),
+                fresh[r] / edges[r],
+                math.log1p(edges[r] / support[r]),
+            )
+            for r in rels
+        ]
+        summary = [
+            math.log1p(len(frontier)),
+            sum(fresh.values()) / max(1, sum(edges.values())),
+        ]
+        return local, summary
+
     def features(self, rows, items, feedback=True):
         active = []
         counts = [0, 0, 0]
@@ -179,17 +209,58 @@ def labels(paths, partial=True):
         prefix += (r,)
 
 
-def targets(groups, arm, tx, ty):
+def extended(cfg):
+    return getattr(cfg, "method", "v1") == "v2"
+
+
+def structural(cfg):
+    return extended(cfg) and cfg.arm in "CDRTUV"
+
+
+def select_paths(paths, arm, tx, ty, method):
+    """Strict first. Discount a one-criterion rescue only when both filters are active."""
+    strict = [tuple(p) for p, x, y in paths if x >= tx and y >= ty]
+    if arm in "AC":
+        return [tuple(p) for p, _, _ in paths], 1.0
+    if strict or method == "v1" or arm in "RT" or tx < 0 or ty < -1:
+        return strict, 1.0
+    return [tuple(p) for p, x, y in paths if x >= tx or y >= ty], 0.25
+
+
+def local_labels(paths, partial=True):
+    """Compare successors separately at every prefix, including after a fork."""
+    votes = defaultdict(list)
+    for path in paths:
+        for j in range(len(path) + 1):
+            votes[path[:j]].append(path[j] if j < len(path) else None)
+    for u, actions in votes.items():
+        choices = set(actions)
+        weight = len(actions) / len(paths)
+        if len(choices) == 1:
+            r = actions[0]
+            yield u, int(r is None), r, weight
+        elif partial and None not in choices:
+            yield u, 0, None, weight
+
+
+def path_labels(keep, arm, method):
+    if not keep:
+        return
+    if arm in "ACV":
+        for p in keep:
+            for u, z, r in labels([p]):
+                yield u, z, r, 1 / len(keep)
+    elif method == "v2" and arm != "R":
+        yield from local_labels(keep, arm != "U")
+    else:
+        for u, z, r in labels(keep, arm != "U"):
+            yield u, z, r, 1.0
+
+
+def targets(groups, arm, tx, ty, method="v1"):
     for s, a, reason, paths in groups:
         if reason != "ok":
             continue
-        keep = [tuple(p) for p, x, y in paths if arm in "AC" or (x >= tx and y >= ty)]
-        if not keep:
-            continue
-        if arm in "ACV":
-            for p in keep:
-                for u, z, r in labels([p]):
-                    yield s, u, z, r, 1 / len(keep)
-        else:
-            for u, z, r in labels(keep, arm != "U"):
-                yield s, u, z, r, 1.0
+        keep, scale = select_paths(paths, arm, tx, ty, method)
+        for u, z, r, weight in path_labels(keep, arm, method):
+            yield s, u, z, r, scale * weight
