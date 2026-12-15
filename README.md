@@ -1,6 +1,69 @@
 # LLM–KG 协同推理实验
 
-用冻结的 Qwen2.5-7B-Instruct Q4_K_M 提取问句视图，用冻结的 multilingual-e5-base 编码文本。训练部分只更新 GRU 关系预测网络、视图融合层和终止头。WebQSP 与 CWQ 分开训练。训练标签取自问答节点与图谱路径，模型不读 SPARQL。全量运行前建议先验证可执行条件和非起点分叉的覆盖率。
+本项目提供两条独立的实验流程。evidence 先在图上执行候选路径，再让 Qwen 从执行结果中选答案。pilot、core 和 full 保留原有的逐跳关系预测模型。两条流程都使用已链接的起点实体，各自训练 WebQSP 和 CWQ 模型。训练和推理不需要 SPARQL。
+
+## 执行结果排序与大模型选择
+
+已有 Linux 环境可直接更新代码。首次安装见下节。两张卡分别处理一个数据集，单卡可设 `GPUS=0`。Qwen2.5-7B-Instruct Q4_K_M 和 multilingual-e5-base 保持冻结。小型排序网络在 CPU 训练，E5 首次编码与 Qwen 选择使用 GPU，命中本地缓存时不重复推理。两套实验的输出分开保存。
+
+```bash
+git -c http.version=HTTP/1.1 pull --ff-only
+mkdir -p logs
+nohup bash scripts/lab.sh evidence > logs/evidence_v1_console.log 2>&1 < /dev/null &
+bash scripts/lab.sh watch evidence_v1
+```
+
+默认读取各自前 1,024 道训练题，验证取前 256 道或整个划分中较小者。种子为 13、37、73。验证顺序固定，子集的指标用于开发。每个阶段会显示题数和预计剩余时间。完成后查看 `runs/evidence_v1/{webqsp,cwq}/validation/scores.csv`，各行采用 0 至 1 的值。mean 表示三个种子的均值，paired 行是同题相减。默认生成下列对照。
+
+| 条件 | 比较内容 |
+|---|---|
+| semantic | 用 E5 语义与关系词重叠得分选择首组 |
+| binary | 只要执行结果包含任一答案，就把整组作为正例 |
+| path | 逐路径用执行结果 F1 加权训练，推理时累加同组路径概率 |
+| set | 按返回实体集合合并路径，使用集合 F1 分配训练权重 |
+| names | 给 Qwen 展示 set 的候选实体预览 |
+| graph | 在相同顺序的候选中同时展示起点、有向关系和返回实体，Qwen 选择一组 |
+| semantic_graph、path_graph、binary_graph | 换用对应排序器，保持与 graph 一致的选项数上限和 Qwen 图谱提示 |
+
+每条路径形成一个完整实体集合。推理从各个起点出发，最多四跳，每层、每个起点保留至多 12 个不同的非空前沿，排除立即反向走同一关系和只返回起点的路径。搜索依据为原问题和移除起点名称后问题的 E5 关系相似度，经子图内标准化后取均值，再加关系末段的词重叠得分。相同前沿只扩展一次。候选生成不访问答案。归并后保留组内得分最高的路径用于展示。
+
+每条路径用 20 维特征表示，包括各跳语义、方向、关系重叠、路径长度、实体集合大小和多起点支持度等。MLP 为 20→32→1，隐藏层使用 tanh，共 704 个参数。组得分为组内路径分数先取指数、再求均值、最后取对数。对每个训练问题，令 u 为各组答案 F1。set 的目标权重为 max(u) × u / sum(u)。没有组命中答案的题跳过，其余按题计算加权交叉熵。使用 AdamW，学习率 0.01，批量 32，固定 30 轮。二值对照将正的 u 换为 1，因此同时改变了组间相对权重与整题权重。
+
+最多展示 10 组，每组按实体名字典序预览至多 5 项，较大的集合同时标出总数。Qwen 以温度 0 选择一个合法编号。只有一组选项时直接采用，空候选计零分。评分对所选**完整实体集合**与 RoG 数据的 a_entity 做精确集合匹配，按题平均。pool_recall 为候选并集对答案的召回率，best_available 为用标准答案在候选中择优的诊断上限。禁止将后两项当成模型的最终答案 F1。置信区间通过逐题平均种子后做 10,000 次配对自助抽样得到。CWQ 按问题 ID 中的 WebQSP 母题归组。每组对照单独估计区间。
+
+```bash
+# 原图重放和逐题复算，生成 decisions.csv
+.venv/bin/python -m evaluation.verify_outcomes runs/evidence_v1/webqsp
+# 选取首轮开发之后的验证题做补充分析
+.venv/bin/python -m evaluation.outcomes runs/evidence_v1/cwq --start 160
+# 可选。用原始标注核查已保存的验证集关系链，路径指向 ChatKBQA 下的 data 目录
+.venv/bin/python -m evaluation.chains runs/evidence_v1/webqsp --origin /path/to/ChatKBQA/data
+```
+
+关系链核查从原版 WebQSP.train.json 和 ComplexWebQuestions_dev.json 按验证题号读取参考查询。限制为单起点、可解析为单条无分支链的查询。只忽略标准语言条件和排除相同实体的过滤条件，跳过复杂过滤、排序和聚合。WebQSP 同时要求标注质量合格且起点名称一致。CWQ 依赖单一已链接实体与查询中唯一常量的对应。报告起点和有向关系序列完全一致的比例，允许命中任一有效参考。该指标考察链结构，无法检查全部约束语义。
+
+### 完整训练和独立测试
+
+```bash
+TAG=evidence_full TRAIN_N=0 VALID_N=0 nohup bash scripts/lab.sh evidence >logs/evidence_full_console.log 2>&1 < /dev/null &
+bash scripts/lab.sh watch evidence_full
+# 完整验证完成并确定配置后再运行
+TAG=evidence_full bash scripts/lab.sh evidence-test
+```
+
+evidence-test 载入同一标签下的冻结模型。中断后以原命令续跑，已完成的文件和已生成的选项会复用。修改抽样范围、模型或算法时请换标签。不要同时运行写入同一数据集选择缓存的多个进程。若只需单项对照，可在已装好模型、程序和数据的机器上调用 `python -m kgqa.outcomes webqsp --tag quick_check --limit 256 --eval-limit 64 --seeds 13 --prompts graph names`。完全省去 LLM 时将 `--prompts` 放在命令末尾并留空。
+
+### 复查旧版 pilot
+
+```bash
+for ds in webqsp cwq; do
+  .venv/bin/python -m evaluation.replay "runs/pilot_1024/$ds"
+done
+# 如果要补齐与 V 监督相同的 E 和 F 组，并复用原来十组 1,024 题的结果
+TAG=pilot_1024 PILOT_LIMIT=1024 PILOT_EPOCHS=10 ALL_ARMS=1 MATCHED=1 bash scripts/lab.sh pilot
+```
+
+replay 另写 validation/replay.csv，区分第一条路径的集合指标与前 K 条路径并集指标。旧结果中按实体标识字典序计算的 Hits1 不用于论文。新输出将首条路径返回集合的精确率明确命名为 FirstSetPrecision。原版 F1 和 RecallK 的定义不变，均基于并集。E 组保留原问句，F 组加入问句视图，两组均关闭图谱反馈并使用与 V 一致的监督。
 
 ## Linux 双卡快速运行
 
@@ -44,7 +107,7 @@ KGQA_OFFLINE=1 bash scripts/lab.sh smoke
 
 清华 PyPI 源只提供 Python 包。若服务器不能直接访问 Hugging Face，可在运行命令前设置 HF_ENDPOINT。传入离线文件时，请保持 configs/files.json 中的相对路径和文件名。仅有 .part 临时文件不能用于训练。运行前仍需具备可用的 CUDA 环境与 llama-server，已有完整视图缓存时可跳过启动 llama-server。
 
-## 新版实验
+## 逐跳关系预测实验（v2）
 
 `bash scripts/lab.sh pilot` 默认运行 v2，写入 `runs/pilot_v2`。已有 `runs/pilot` 和原日志仍可查看。复用 Qwen 视图和 E5 向量，按新的邻域特征格式重新建立训练状态缓存。使用自定义 TAG 时需选新名称。脚本不更新实验室服务器上的代码，先在服务器执行 `git -c http.version=HTTP/1.1 pull --ff-only`。
 
@@ -131,6 +194,8 @@ bash scripts/lab.sh watch pilot_v2
 | S | 视图与历史，关闭属性核验和邻域反馈 | 与 D 相同 |
 | U | 与 D 相同 | 只去掉分叉继续损失 |
 | V | 与 D 相同 | 筛选后的全路径 |
+| E | 原问句与关系历史 | 与 V 相同 |
+| F | 视图与历史，关闭属性核验和邻域反馈 | 与 V 相同 |
 | P | 保留属性核验，关闭邻域反馈 | 与 D 相同 |
 | R | 与 D 相同 | 严格筛选，原有公共前缀监督 |
 | T | 与 D 相同 | 严格筛选，分叉后保留局部标签 |

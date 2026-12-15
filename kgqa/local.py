@@ -1,6 +1,7 @@
-"""Launch a loopback-only, private llama.cpp subprocess just for view generation."""
+"""Launch a loopback-only, private llama.cpp subprocess for one experiment."""
 
 import argparse, subprocess, time, socket
+from contextlib import contextmanager
 from pathlib import Path
 import requests
 from .views import generate, port, cache
@@ -38,6 +39,15 @@ def main():
     if a.check_cache:
         print("Views needed:", a.name)
         raise SystemExit(3)
+    with server(a.name, a.gpu_layers):
+        generate(a.name, "train", a.limit)
+        generate(a.name, "validation", a.eval_limit)
+        if a.include_test:
+            generate(a.name, "test", a.eval_limit)
+
+
+@contextmanager
+def server(name, gpu_layers=99, context=2048):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", port()))
     model = next(Path("models/qwen").glob("*00001*.gguf"))
@@ -64,17 +74,17 @@ def main():
         "--port",
         str(port()),
         "-c",
-        "2048",
+        str(context),
         "-np",
         "1",
         "-ngl",
-        str(a.gpu_layers),
+        str(gpu_layers),
         "--no-webui",
     ]
     s = requests.Session()
     s.trust_env = False
-    report(f"Starting Qwen, see logs/llama-{a.name}.log")
-    with open(f"logs/llama-{a.name}.log", "w") as f:
+    report(f"Starting Qwen, see logs/llama-{name}.log")
+    with open(f"logs/llama-{name}.log", "w") as f:
         proc = subprocess.Popen(
             cmd,
             stdout=f,
@@ -93,11 +103,9 @@ def main():
                 time.sleep(1)
             else:
                 raise TimeoutError("server not ready")
-            generate(a.name, "train", a.limit)
-            generate(a.name, "validation", a.eval_limit)
-            if a.include_test:
-                generate(a.name, "test", a.eval_limit)
+            yield s, f"http://127.0.0.1:{port()}/v1/chat/completions"
         finally:
+            s.close()
             if proc.poll() is None:
                 proc.terminate()
             proc.wait(timeout=15)

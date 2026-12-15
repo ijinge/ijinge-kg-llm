@@ -84,7 +84,9 @@ def main():
                     )
                     + "\n"
                 )
-        result = dict(zip(["f1", "hits1", "recall"], np.mean(scores, 0).tolist()))
+        result = dict(
+            zip(["f1", "first_set_precision", "recall"], np.mean(scores, 0).tolist())
+        )
         (folder / (split + "_scores.json")).write_text(json.dumps(result, indent=2))
         print(split, len(scores), result)
 

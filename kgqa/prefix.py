@@ -41,7 +41,7 @@ def replay(run, reference, split):
             if q["id"] not in refs:
                 continue
             g = Graph(q["graph"], sc)
-            items = content(q, views, cfg.views) if cfg.arm not in "AB" else []
+            items = content(q, views, cfg.views) if cfg.arm not in "ABE" else []
             enc.ensure(fields(g, q, items))
             net = State(m, enc, q["question"], items, cfg.arm, cfg.fixed_gate)
             for r in refs.pop(q["id"]):
@@ -55,7 +55,7 @@ def replay(run, reference, split):
                 rels = g.relations(rows)
                 if not rels or len(u) >= cfg.H:
                     raise ValueError("reference must mark forced decisions")
-                mask, rho = g.features(rows, net.items, cfg.arm not in "ABS")
+                mask, rho = g.features(rows, net.items, cfg.arm not in "ABSEF")
                 neighborhood = g.neighborhood(rows, rels) if structural(cfg) else None
                 delta, pi, gate = net.step(
                     s, u, rels, mask, rho, neighborhood=neighborhood

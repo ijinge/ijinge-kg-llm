@@ -246,7 +246,7 @@ def local_labels(paths, partial=True):
 def path_labels(keep, arm, method):
     if not keep:
         return
-    if arm in "ACV":
+    if arm in "ACVEF":
         for p in keep:
             for u, z, r in labels([p]):
                 yield u, z, r, 1 / len(keep)

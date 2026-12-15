@@ -82,6 +82,30 @@ def gpu_status():
 
 
 def metrics(folder, heldout=False):
+    cfg = read_json(folder / "outcomes.json")
+    if cfg:
+        import csv
+
+        target = folder / ("test" if heldout else "validation")
+        names = ["semantic", "binary", "path", "set", *cfg["prompts"]]
+        jobs = [
+            target / f"{name}-{seed}.jsonl" for seed in cfg["seeds"] for name in names
+        ]
+        done = sum(f.is_file() for f in jobs)
+        lines = [f"{bar(done, len(jobs))} 已保存 {done}/{len(jobs)}"]
+        stats = read_json(folder / "stats.json")
+        if stats:
+            lines.append(f"可用于训练的问题 {stats.get('used')}/{stats.get('total')}")
+        if (target / "scores.csv").is_file():
+            with (target / "scores.csv").open(encoding="utf-8-sig") as f:
+                scores = [
+                    f"{r['condition']}={float(r['f1']):.4f}"
+                    for r in csv.DictReader(f)
+                    if r.get("seed") == "mean" and r.get("f1")
+                ]
+                if scores:
+                    lines.append("答案集合 F1  " + "  ".join(scores))
+        return lines
     plan = read_json(folder / "matrix.json")
     jobs = [
         folder / f"{arm}-{seed}"
@@ -92,7 +116,7 @@ def metrics(folder, heldout=False):
         jobs = sorted(
             p.parent
             for p in folder.glob("*-*/config.json")
-            if re.fullmatch(r"[ABCDSUVPRT]-\d+", p.parent.name)
+            if re.fullmatch(r"[ABCDEFSUVPRT]-\d+", p.parent.name)
         )
     if not jobs:
         return []
@@ -188,7 +212,7 @@ def dashboard(tag):
                 errors = [s for s in tail if re.match(r"^\w+(Error|Exception):", s)]
                 if errors and errors[0] != last_line(tail):
                     lines.append(errors[0][:200])
-        lines.extend(metrics(folder, meta.get("mode") == "test"))
+        lines.extend(metrics(folder, meta.get("mode") in ("test", "evidence-test")))
     return "\n".join(lines)
 
 

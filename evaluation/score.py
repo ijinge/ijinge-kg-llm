@@ -31,10 +31,10 @@ def metric(g, paths, k):
         if not z:
             raise ValueError("use [] for no completed paths; omit empty paths")
         if first is None:
-            first = min(z)
+            first = len(z & g) / len(z)
         pred.update(z)
     n = len(g & pred)
-    return [2 * n / (len(g) + len(pred)), float(first in g), n / len(g)]
+    return [2 * n / (len(g) + len(pred)), float(first or 0.0), n / len(g)]
 
 
 def run(gold, preds, out, k, seeds, arms, reps):
@@ -89,7 +89,7 @@ def run(gold, preds, out, k, seeds, arms, reps):
             M = {}
 
             def report(a, s, m, ci=None):
-                for j, name in enumerate(["F1", "Hits1", "RecallK"]):
+                for j, name in enumerate(["F1", "FirstSetPrecision", "RecallK"]):
                     w.writerow(
                         [d, k, N, a, s, name, m[j]]
                         + (["", ""] if ci is None else list(ci[:, j]))
@@ -110,6 +110,12 @@ def run(gold, preds, out, k, seeds, arms, reps):
                 "D-S",
                 "D-U",
                 "V-C",
+                "V-A",
+                "V-D",
+                "E-A",
+                "F-E",
+                "V-F",
+                "V-E",
                 "U-V",
                 "D-B",
                 "D-C",

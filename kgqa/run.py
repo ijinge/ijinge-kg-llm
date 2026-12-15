@@ -93,7 +93,7 @@ def thresholds(cfg, ids, get, out):
                 stats["kept"] += len(kept)
                 tags = list(path_labels(kept, cfg.arm, cfg.method))
                 for u, b, r, w in tags:
-                    if cfg.arm not in "ACV" and w < 1:
+                    if cfg.arm not in "ACVEF" and w < 1:
                         postfork = True
                         stats["postfork_labels"] += 1
                     supervised.add((s, u))
@@ -129,7 +129,7 @@ def thresholds(cfg, ids, get, out):
                 stats["structural_contrast_questions"] += contrast
                 stats["structural_view_questions"] += contrast and bool(z["items"])
             # Count only prefixes used by this training arm, before view dropout.
-            if cfg.arm not in "ABS":
+            if cfg.arm not in "ABSEF":
                 observable, masked = feedback_counts(z["states"], supervised, relations)
                 stats["supervised_observable_questions"] += observable
                 stats["supervised_mask_questions"] += masked
@@ -141,7 +141,9 @@ def thresholds(cfg, ids, get, out):
 
 @torch.no_grad()
 def evaluate(cfg, net, enc, split, out=None):
-    views = cache(cfg.name, split) if cfg.views == "llm" and cfg.arm not in "AB" else {}
+    views = (
+        cache(cfg.name, split) if cfg.views == "llm" and cfg.arm not in "ABE" else {}
+    )
     sc = schema(cfg.name)
     net.eval()
     results = []
@@ -160,7 +162,7 @@ def evaluate(cfg, net, enc, split, out=None):
         progress = Progress(phase, count(cfg.name, split, cfg.eval_limit))
         for q in read(cfg.name, split, cfg.eval_limit):
             g = Graph(q["graph"], sc)
-            items = content(q, views, cfg.views) if cfg.arm not in "AB" else []
+            items = content(q, views, cfg.views) if cfg.arm not in "ABE" else []
             enc.ensure(fields(g, q, items))
             start = time.perf_counter()
             ranking = search(net, enc, g, q["question"], q["seeds"], items, cfg)
@@ -181,16 +183,18 @@ def evaluate(cfg, net, enc, split, out=None):
         raise RuntimeError("no evaluation questions")
     return dict(
         n=len(results),
-        **dict(zip(["f1", "hits1", "recall"], np.mean(results, 0).tolist())),
+        **dict(
+            zip(["f1", "first_set_precision", "recall"], np.mean(results, 0).tolist())
+        ),
         p50_ms=float(np.percentile(times, 50)),
         p95_ms=float(np.percentile(times, 95)),
     )
 
 
 def run(cfg):
-    if cfg.method == "v1" and cfg.arm in "PRT":
-        raise ValueError("P/R/T controls require --method=v2")
-    if cfg.views == "off" and cfg.arm not in "AB":
+    if cfg.method == "v1" and cfg.arm in "PRTEF":
+        raise ValueError("P/R/T/E/F controls require --method=v2")
+    if cfg.views == "off" and cfg.arm not in "ABE":
         raise ValueError(f"Arm {cfg.arm} requires a local LLM view cache")
     if cfg.encoder == "hash" and cfg.test:
         raise ValueError("hash diagnostic cannot score test")
@@ -297,7 +301,7 @@ def options():
     p = argparse.ArgumentParser()
     p.add_argument("name", choices=["webqsp", "cwq", "domain"])
     p.add_argument("--tag", required=True)
-    p.add_argument("--arm", choices=list("ABCDSUVPRT"), default="D")
+    p.add_argument("--arm", choices=list("ABCDEFSUVPRT"), default="D")
     p.add_argument("--method", choices=["v1", "v2"], default="v1")
     p.add_argument("--views", choices=["llm", "off"], default="llm")
     p.add_argument("--encoder", choices=["e5", "hash"], default="e5")

@@ -16,7 +16,7 @@ class State:
         self.arm = arm
         self.fixed = fixed_gate
         self.q = enc.vec("query: " + q)
-        self.items = [] if arm in "AB" else items
+        self.items = [] if arm in "ABE" else items
         self.v = enc.stack(["query: " + i["text"] for i in self.items])
         self.sign = self.q.new_tensor(
             [-1 if i["kind"] == "exclude" else 1 for i in self.items]
@@ -33,7 +33,7 @@ class State:
         return self.hidden[s, u]
 
     def step(self, s, u, rels, masks, rho, weights=None, neighborhood=None):
-        if self.arm in "ABS":
+        if self.arm in "ABSEF":
             masks = [[True] * len(self.items)]
             rho = [0.0, 0.0, 0.0]
             weights = None
@@ -87,7 +87,7 @@ def search(net, enc, g, question, seeds, items, cfg):
         future = []
         for score, s, u, rows in beam:
             rs = g.relations(rows)
-            masks, rho = g.features(rows, st.items, cfg.arm not in "ABS")
+            masks, rho = g.features(rows, st.items, cfg.arm not in "ABSEF")
             neighborhood = g.neighborhood(rows, rs) if structural(cfg) else None
             logit, pi, gate = st.step(s, u, rs, masks, rho, neighborhood=neighborhood)
             logend = torch.nn.functional.logsigmoid(logit).item() if rs else 0.0

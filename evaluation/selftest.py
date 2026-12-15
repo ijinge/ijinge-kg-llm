@@ -15,7 +15,7 @@ def rows(f):
 
 def test():
     assert score.metric({"a"}, [], 5) == [0, 0, 0]
-    assert score.metric({"b"}, [["b", "a"], ["c"]], 1) == [2 / 3, 0, 1]
+    assert score.metric({"b"}, [["b", "a"], ["c"]], 1) == [2 / 3, 0.5, 1]
     assert score.metric({"b"}, [["b"], ["b"]], 2) == [1, 1, 1]
     with TemporaryDirectory() as tmp:
         p = Path(tmp)

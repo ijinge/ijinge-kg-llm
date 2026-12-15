@@ -10,6 +10,7 @@ case "$method" in
  *) echo "METHOD must be v1 or v2" >&2; exit 2;;
 esac
 tag=${TAG:-${mode}${suffix}}
+if [[ "$mode" == evidence || "$mode" == evidence-test ]]; then tag=${TAG:-evidence_v1}; fi
 if [[ "$mode" == test ]]; then tag=${TAG:-full${suffix}}; fi
 py=${KGQA_PYTHON:-.venv/bin/python}
 if [[ "$mode" == status || "$mode" == watch ]]; then
@@ -39,6 +40,17 @@ case "$mode" in
    view+=(--limit "$train_n" --eval-limit 64)
    if [[ "$method" == v2 ]]; then arms+=(P R T); fi
    if [[ "${ALL_ARMS:-0}" == 1 ]]; then arms+=(B C V); fi
+   if [[ "${MATCHED:-0}" == 1 ]]; then
+     [[ "$method" == v2 ]] || { echo "Matched controls require v2"; exit 2; }
+     if [[ "${ALL_ARMS:-0}" != 1 ]]; then arms+=(V); fi
+     arms+=(E F)
+   fi
+   ;;
+ evidence|evidence-test)
+   read -r -a seeds <<< "${SEEDS:-13 37 73}"
+   arms=(semantic binary path set graph names semantic_graph path_graph binary_graph)
+   opts=("--limit=${TRAIN_N:-1024}" "--eval-limit=${VALID_N:-256}" "--offset=${VALID_SKIP:-0}")
+   if [[ "$mode" == evidence-test ]]; then opts=(--heldout); fi
    ;;
  core) seeds=(13 37 73);;
  full) arms=(A B C D S U V); seeds=(13 37 73);;
@@ -46,7 +58,7 @@ case "$mode" in
    arms=(A B C D S U V); seeds=(13 37 73)
    view+=(--include-test)
    ;;
- *) echo "usage: bash scripts/lab.sh smoke|pilot|core|full|test or status|watch [tag]" >&2; exit 2;;
+ *) echo "usage: bash scripts/lab.sh smoke|pilot|core|full|test|evidence|evidence-test or status|watch [tag]" >&2; exit 2;;
 esac
 if [[ "$method" == v2 && ( "$mode" == full || "$mode" == test ) ]]; then arms+=(P R T); fi
 # Complete downloads once, before starting either GPU worker.
@@ -69,17 +81,21 @@ if [[ "${DRY_RUN:-0}" != 1 ]]; then
  echo "Monitor from another terminal: bash scripts/lab.sh watch $tag"
  assets=(train validation e5 qwen)
  if [[ "$mode" == smoke || ( "$mode" == pilot && "${train_n:-0}" -le 256 ) ]]; then assets+=(--first-shard); fi
- if [[ "$mode" == test ]]; then assets+=(test); fi
+ if [[ "$mode" == test || "$mode" == evidence-test ]]; then assets+=(test); fi
  if [[ ! -s configs/ontology.json ]]; then assets+=(schema); fi
  if [[ "${KGQA_OFFLINE:-0}" == 1 ]]; then assets+=(--check); fi
  "$py" tools/download.py "${assets[@]}"
  if [[ ! -s configs/ontology.json ]]; then "$py" tools/ontology.py data/schema; fi
- for ds in webqsp cwq; do
-   if "$py" -m kgqa.local "$ds" "${view[@]}" --check-cache; then continue; else rc=$?; fi
-   if [[ "$rc" != 3 ]]; then exit "$rc"; fi
+ if [[ "$mode" == evidence || "$mode" == evidence-test ]]; then
    bash scripts/ensure_llama.sh 2>&1 | tee logs/ensure_llama.log
-   break
- done
+ else
+   for ds in webqsp cwq; do
+     if "$py" -m kgqa.local "$ds" "${view[@]}" --check-cache; then continue; else rc=$?; fi
+     if [[ "$rc" != 3 ]]; then exit "$rc"; fi
+     bash scripts/ensure_llama.sh 2>&1 | tee logs/ensure_llama.log
+     break
+   done
+ fi
  echo "Inputs ready. Worker logs: logs/${tag}_{webqsp,cwq}.log"
  if [[ "$live" == 1 ]]; then
    "$py" -m kgqa.monitor "$tag" --watch >&3 &
@@ -91,6 +107,10 @@ worker() {
  export CUDA_VISIBLE_DEVICES=$2 KGQA_PORT=$3
  echo "dataset=$dataset gpu=$2 port=$3 arms=${arms[*]} seeds=${seeds[*]} args=${opts[*]}"
  if [[ "${DRY_RUN:-0}" == 1 ]];then return; fi
+ if [[ "$mode" == evidence || "$mode" == evidence-test ]]; then
+   "$py" -m kgqa.outcomes "$dataset" --tag "$tag" --seeds "${seeds[@]}" "${opts[@]}"
+   return
+ fi
  "$py" -m kgqa.local "$dataset" "${view[@]}"
  if [[ "$mode" == test ]];then
   "$py" -m kgqa.heldout "$dataset" --tag "$tag"
