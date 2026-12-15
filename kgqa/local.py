@@ -14,6 +14,11 @@ def main():
     p.add_argument("--eval-limit", type=int, default=0)
     p.add_argument("--include-test", action="store_true")
     p.add_argument("--gpu-layers", type=int, default=99)
+    p.add_argument(
+        "--check-cache",
+        action="store_true",
+        help="Exit 3 when view generation is required.",
+    )
     a = p.parse_args()
     tasks = [("train", a.limit), ("validation", a.eval_limit)]
     if a.include_test:
@@ -28,6 +33,9 @@ def main():
     if all(complete(split, n) for split, n in tasks):
         print("Reusing local views", a.name)
         return
+    if a.check_cache:
+        print("Views needed:", a.name)
+        raise SystemExit(3)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", port()))
     model = next(Path("models/qwen").glob("*00001*.gguf"))
@@ -38,7 +46,12 @@ def main():
         if os.name == "nt"
         else (shutil.which("llama-server") or "models/llama/llama-server")
     )
-    exe = Path(os.environ.get("LLAMA_SERVER", binary)).resolve(strict=True)
+    exe = Path(os.environ.get("LLAMA_SERVER") or binary)
+    if not exe.is_file() or not os.access(exe, os.X_OK):
+        raise SystemExit(
+            f"Missing executable {exe}. Run bash scripts/ensure_llama.sh or set LLAMA_SERVER."
+        )
+    exe = exe.resolve(strict=True)
     Path("logs").mkdir(exist_ok=True)
     cmd = [
         str(exe),

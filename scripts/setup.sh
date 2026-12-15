@@ -35,20 +35,7 @@ echo "[4/6] Checking CUDA, downloading graph schema and running tests"
 "$py" evaluation/selftest.py
 if [[ "${1:-}" == "--check-only" ]]; then exit 0; fi
 echo "[5/6] Checking or building llama-server"
-if [[ -z "${LLAMA_SERVER:-}" ]] && ! command -v llama-server >/dev/null && [[ ! -x models/llama/llama-server ]]; then
-  for item in git cmake c++ nvcc; do
-    command -v "$item" >/dev/null || { echo "Missing $item. Set LLAMA_SERVER to a working CUDA llama-server binary or install the build toolchain." >&2; exit 2; }
-  done
-  src=models/llama.cpp
-  if [[ ! -d "$src/.git" ]]; then
-    git -c http.version=HTTP/1.1 -c http.lowSpeedLimit=1 -c http.lowSpeedTime=60 clone --depth 1 --branch b7550 https://github.com/ggml-org/llama.cpp.git "$src"
-  fi
-  [[ "$(git -C "$src" rev-parse HEAD)" == "9045c9afe57513eef8d16e329042ea2d7afd9a95" ]] || { echo "Unexpected llama.cpp revision"; exit 2; }
-  cmake -S "$src" -B "$src/build" -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="${CUDA_ARCH:-86}" -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Release
-  cmake --build "$src/build" --config Release --target llama-server -j "${BUILD_JOBS:-4}"
-  mkdir -p models/llama
-  ln -sfn ../llama.cpp/build/bin/llama-server models/llama/llama-server
-fi
+bash scripts/ensure_llama.sh
 echo "[6/6] Checking or downloading training data, validation data, E5 and Qwen"
 "$py" tools/download.py train validation e5 qwen
 echo "Setup complete. Run bash scripts/lab.sh smoke"

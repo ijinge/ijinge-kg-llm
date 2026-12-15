@@ -271,5 +271,12 @@
     "url": "https://raw.githubusercontent.com/LHRLAB/ChatKBQA/ab8ada1aafc0f785f5b55a74fb28c6d71b18da74/ontology/fb_roles",
     "size": 1902418,
     "sha256": "a418ab62ce2746ed91b72ec3e06563c32aa7bd4ea14364c4e47160d2af7f22f3"
+  },
+  {
+    "group": "llama-source",
+    "path": "models/llama-b7550.tar.gz",
+    "url": "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/9045c9afe57513eef8d16e329042ea2d7afd9a95",
+    "size": 28610778,
+    "sha256": "e56bcadaf3131ad90d7122a5dc92726a749f83c7eed20c478c3cc3e24ee8a63e"
   }
 ]

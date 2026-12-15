@@ -40,6 +40,12 @@ if [[ "${DRY_RUN:-0}" != 1 ]]; then
  if [[ "${KGQA_OFFLINE:-0}" == 1 ]]; then assets+=(--check); fi
  "$py" tools/download.py "${assets[@]}"
  if [[ ! -s configs/ontology.json ]]; then "$py" tools/ontology.py data/schema; fi
+ for ds in webqsp cwq; do
+   if "$py" -m kgqa.local "$ds" "${view[@]}" --check-cache; then continue; else rc=$?; fi
+   if [[ "$rc" != 3 ]]; then exit "$rc"; fi
+   bash scripts/ensure_llama.sh 2>&1 | tee logs/ensure_llama.log
+   break
+ done
  echo "Inputs ready. Worker logs: logs/${tag}_{webqsp,cwq}.log"
 fi
 worker() {
