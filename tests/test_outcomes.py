@@ -183,3 +183,32 @@ class OutcomeTests(unittest.TestCase):
             replay(graph, ["s"], {**record, "answers": ["a"]})
         with self.assertRaises(ValueError):
             replay(graph, ["x"], record)
+
+    def test_reversal_can_reach_another_entity(self):
+        from kgqa.denotation import proposals
+
+        graph = Graph([("s", "r", "x"), ("t", "r", "x")], {})
+        evidence = {r: (1.0, 1.0, 0.0, 1.0) for r in ("+r", "-r")}
+        fixed = list(proposals(graph, ["s"], evidence, 2, 12))
+        controlled = list(proposals(graph, ["s"], evidence, 2, 12, allow_reverse=True))
+        self.assertEqual(len(fixed), 1)
+        self.assertEqual(controlled[-1][1:3], (("+r", "-r"), {"s", "t"}))
+
+    def test_path_can_be_lost_inside_an_outcome(self):
+        from evaluation.trace import trace_chain
+
+        graph = Graph([("s", "r", "x"), ("s", "other", "x")], {})
+        ref = ("s", {("+r",)}, "cluster")
+        true_route = {"start": "s", "path": ["+r"]}
+        other = {"start": "s", "path": ["+other"], "answers": ["x"]}
+        groups = [{"answers": ["x"], "routes": [true_route, other]}]
+        self.assertEqual(
+            trace_chain(graph, ref, groups, [other], 0),
+            [True, True, True, False, False],
+        )
+        self.assertEqual(
+            trace_chain(graph, ref, groups, [], None), [True, True, False, False, False]
+        )
+        self.assertEqual(
+            trace_chain(graph, ref, [], [], None), [True, False, False, False, False]
+        )

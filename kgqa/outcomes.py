@@ -22,9 +22,20 @@ def digest(obj):
     ).hexdigest()
 
 
-def rows(name, split, limit, enc, depth, width):
+def rows(name, split, limit, enc, depth, width, *, allow_reverse=False):
     sc = schema(name)
-    version = digest(["exec1", depth, width, enc.kind, enc.device, sc])
+    if allow_reverse and split == "train":
+        raise ValueError("The reversal control changes inference only")
+    version = digest(
+        [
+            "exec1-reverse" if allow_reverse else "exec1",
+            depth,
+            width,
+            enc.kind,
+            enc.device,
+            sc,
+        ]
+    )
     db = sqlite3.connect(f"data/outcomes-{name}-{version[:12]}.sqlite", timeout=90)
     db.execute(
         "CREATE TABLE IF NOT EXISTS cache (k TEXT PRIMARY KEY, groups_blob BLOB)"
@@ -40,7 +51,9 @@ def rows(name, split, limit, enc, depth, width):
                 groups = json.loads(zlib.decompress(hit[0]))
                 n_cached += 1
             else:
-                groups = candidates(*args, sc, enc, depth, width)
+                groups = candidates(
+                    *args, sc, enc, depth, width, allow_reverse=allow_reverse
+                )
                 with db:
                     db.execute(
                         "insert or ignore into cache values (?,?)",
@@ -259,6 +272,8 @@ def execute(a):
             raise ValueError("Complete training and validation are required for test")
     else:
         cfg = {k: v for k, v in vars(a).items() if k not in {"heldout", "tag"}}
+        if not cfg.get("allow_reverse"):
+            cfg.pop("allow_reverse", None)
         cfg["version"] = 1
         if record.exists() and json.loads(record.read_text("utf8")) != cfg:
             raise ValueError("Different experiment settings. Choose a new tag.")
@@ -273,7 +288,15 @@ def execute(a):
         enc = Encoder("e5", cfg["device"])
 
         def stream(split, limit):
-            return rows(a.name, split, limit, enc, cfg["depth"], cfg["width"])
+            return rows(
+                a.name,
+                split,
+                limit,
+                enc,
+                cfg["depth"],
+                cfg["width"],
+                allow_reverse=split != "train" and cfg.get("allow_reverse", False),
+            )
 
         cases = None
         if not a.heldout and any(
@@ -344,6 +367,11 @@ def main():
     p.add_argument("--seeds", nargs="+", type=int, default=[13, 37, 73])
     p.add_argument("--prompts", nargs="*", choices=list(PROMPTS), default=list(PROMPTS))
     p.add_argument("--device", choices=["cuda", "cpu"], default="cuda")
+    p.add_argument(
+        "--allow-reverse",
+        action="store_true",
+        help="Allow a relation immediately followed by its inverse at inference",
+    )
     p.add_argument("--heldout", action="store_true")
     a = p.parse_args()
     if (

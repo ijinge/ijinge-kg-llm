@@ -63,7 +63,7 @@ def relation_features(g, enc, question, seeds):
     return features
 
 
-def proposals(g, seeds, evidence, depth, width):
+def proposals(g, seeds, evidence, depth, width, *, allow_reverse=False):
     """Propagate endpoint sets, keeping distinct frontiers at each hop for each topic."""
     for seed in sorted(set(seeds)):
         beam = [((), frozenset([seed]), 0.0)]
@@ -71,7 +71,12 @@ def proposals(g, seeds, evidence, depth, width):
             best = {}
             for path, nodes, total in beam:
                 for r in sorted({r for e in nodes for r in g.adj.get(e, {})}):
-                    if path and r[1:] == path[-1][1:] and r[0] != path[-1][0]:
+                    if (
+                        not allow_reverse
+                        and path
+                        and r[1:] == path[-1][1:]
+                        and r[0] != path[-1][0]
+                    ):
                         continue
                     a, b, overlap, _ = evidence[r]
                     score = total + (a + b) / 2 + overlap
@@ -93,11 +98,15 @@ def proposals(g, seeds, evidence, depth, width):
                 break
 
 
-def candidates(question, seeds, triples, schema, enc, depth=4, width=12):
+def candidates(
+    question, seeds, triples, schema, enc, depth=4, width=12, *, allow_reverse=False
+):
     """All model inputs come from the question, linked topics and graph."""
     g = Graph(triples, schema)
     evidence = relation_features(g, enc, question, seeds)
-    paths = list(proposals(g, seeds, evidence, depth, width))
+    paths = list(
+        proposals(g, seeds, evidence, depth, width, allow_reverse=allow_reverse)
+    )
     arrivals = defaultdict(set)
     for seed, p, ends, _ in paths:
         for e in ends:

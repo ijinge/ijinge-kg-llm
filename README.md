@@ -42,6 +42,17 @@ bash scripts/lab.sh watch evidence_v1
 
 关系链核查从原版 WebQSP.train.json 和 ComplexWebQuestions_dev.json 按验证题号读取参考查询。限制为单起点、可解析为单条无分支链的查询。只忽略标准语言条件和排除相同实体的过滤条件，跳过复杂过滤、排序和聚合。WebQSP 同时要求标注质量合格且起点名称一致。CWQ 依赖单一已链接实体与查询中唯一常量的对应。报告起点和有向关系序列完全一致的比例，允许命中任一有效参考。该指标考察链结构，无法检查全部约束语义。
 
+### 追踪参考链与搜索消融
+
+下面的命令读取已完成的验证集实验。第一条命令在有原始标注时使用，第二条命令只需要候选、冻结的检查点和原子图。可以把各选项放在同一条命令中。
+
+```bash
+.venv/bin/python -m evaluation.trace runs/evidence_v1/cwq --origin /path/to/ChatKBQA/data
+.venv/bin/python -m evaluation.trace runs/evidence_v1/cwq --search
+```
+
+stages.csv 按最短参考链长度分层，列出原子图可执行、候选生成、执行结果入选、代表链展示和最终选择五个阶段的参考链保留率。各列使用同一分母。search_controls.csv 保持检查点固定，在推理时对比原搜索宽度、加倍宽度、允许沿同一关系立即反向遍历的效果。追加 `--qwen` 可在原宽度下复核两种方向策略对最终答案的影响。放宽方向限制时仍去掉只返回起点的路径。对照不修改主实验模型和预测。若需单独保存允许反向遍历的完整预测，使用 `TAG=evidence_reverse ALLOW_REVERSE=1 bash scripts/lab.sh evidence`。该选项只改变验证与测试搜索，维持训练候选不变。
+
 ### 完整训练和独立测试
 
 ```bash

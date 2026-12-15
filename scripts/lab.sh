@@ -50,6 +50,7 @@ case "$mode" in
    read -r -a seeds <<< "${SEEDS:-13 37 73}"
    arms=(semantic binary path set graph names semantic_graph path_graph binary_graph)
    opts=("--limit=${TRAIN_N:-1024}" "--eval-limit=${VALID_N:-256}" "--offset=${VALID_SKIP:-0}")
+   if [[ "${ALLOW_REVERSE:-0}" == 1 ]]; then opts+=(--allow-reverse); fi
    if [[ "$mode" == evidence-test ]]; then opts=(--heldout); fi
    ;;
  core) seeds=(13 37 73);;
