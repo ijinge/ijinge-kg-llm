@@ -1,5 +1,30 @@
 import json, hashlib
+from functools import lru_cache
 from pathlib import Path
+
+
+@lru_cache(None)
+def manifest():
+    return json.loads(Path("configs/files.json").read_text("utf8"))
+
+
+def public_files(name, split, limit=0):
+    files = sorted(
+        Path(r["path"])
+        for r in manifest()
+        if r["group"] == split and Path(r["path"]).name.startswith(name)
+    )
+    if not files:
+        raise ValueError(f"No files in manifest for {name} {split}")
+    # Never silently train on an incomplete split after a small smoke run.
+    if limit and split in ("train", "validation") and limit <= 256:
+        files = files[:1]
+    for file in files:
+        if not file.is_file():
+            raise FileNotFoundError(
+                f"Missing {file}. Run .venv/bin/python tools/download.py {split} from the repository root."
+            )
+    return files
 
 
 def read(name, split, limit=0, meta=False):
@@ -17,9 +42,7 @@ def read(name, split, limit=0, meta=False):
         return
     import duckdb
 
-    files = sorted(Path("data", split).glob(name + "*.parquet"))
-    if not files:
-        raise FileNotFoundError(name + " " + split)
+    files = public_files(name, split, limit)
     con = duckdb.connect()
     con.execute(
         "set threads=1; set memory_limit='2GB'; set preserve_insertion_order=true"
@@ -53,9 +76,6 @@ def key(q):
     return hashlib.sha256(
         json.dumps([q["id"], q["question"], q["seeds"]], ensure_ascii=False).encode()
     ).hexdigest()
-
-
-from functools import lru_cache
 
 
 @lru_cache(None)

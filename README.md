@@ -25,6 +25,21 @@ bash scripts/lab.sh smoke
 
 维护期间可单独运行 `.venv/bin/python tools/download.py schema train validation e5 qwen` 下载公开文件。这一步无需 GPU。修复后重新运行 `bash scripts/setup.sh`，已有且通过校验的文件会复用。请勿同时启动两个下载进程写入相同路径。
 
+### 训练分片缺失时
+
+在项目根目录运行 `bash scripts/lab.sh smoke`。启动器在分配 GPU 之前统一检查训练、验证、图谱模式与模型文件，按清单补齐缺失项并校验 SHA-256。smoke 和 pilot 只需两个数据集各自的首个训练与验证分片，共约 400 MiB，不含模型。core 与 full 会补齐全部 24 个训练及验证分片。首次完整执行 setup.sh 仍按原计划下载全量训练和验证数据。请勿同时启动写入相同文件的下载任务。
+
+```bash
+# 查看小样本文件状态，不访问网络
+.venv/bin/python tools/download.py train validation e5 qwen --first-shard --check
+# 只补齐训练与验证的首个分片
+.venv/bin/python tools/download.py train validation --first-shard
+# 禁止启动器下载，缺少文件时列出清单并退出
+KGQA_OFFLINE=1 bash scripts/lab.sh smoke
+```
+
+清华 PyPI 源只提供 Python 包。若服务器不能直接访问 Hugging Face，可在运行命令前设置 HF_ENDPOINT。传入离线文件时，请保持 configs/files.json 中的相对路径和文件名。仅有 .part 临时文件不能用于训练。运行前仍需具备可用的 CUDA 环境与 llama-server，已有完整视图缓存时可跳过启动 llama-server。
+
 ### 先做少量运行，再决定是否扩大
 
 | 命令参数 | 每个数据集的任务 | 使用范围 |

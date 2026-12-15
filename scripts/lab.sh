@@ -31,8 +31,16 @@ case "$mode" in
    ;;
  *) echo "usage: bash scripts/lab.sh smoke|pilot|core|full|test" >&2; exit 2;;
 esac
-if [[ "$mode" == test && "${DRY_RUN:-0}" != 1 ]];then
- "$py" tools/download.py test
+# Complete downloads once, before starting either GPU worker.
+if [[ "${DRY_RUN:-0}" != 1 ]]; then
+ assets=(train validation e5 qwen)
+ if [[ "$mode" == smoke || "$mode" == pilot ]]; then assets+=(--first-shard); fi
+ if [[ "$mode" == test ]]; then assets+=(test); fi
+ if [[ ! -s configs/ontology.json ]]; then assets+=(schema); fi
+ if [[ "${KGQA_OFFLINE:-0}" == 1 ]]; then assets+=(--check); fi
+ "$py" tools/download.py "${assets[@]}"
+ if [[ ! -s configs/ontology.json ]]; then "$py" tools/ontology.py data/schema; fi
+ echo "Inputs ready. Worker logs: logs/${tag}_{webqsp,cwq}.log"
 fi
 worker() {
  local dataset=$1
