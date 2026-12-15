@@ -40,8 +40,9 @@ def proposals(base, cfg, split, device):
     name = cfg["name"]
     depth = cfg["depth"]
     bank = base / "transfer" / "train"
-    compile_cases(name, cfg["limit"], depth, bank, device)
-    train = list(questions(name, "train", cfg["limit"], True))
+    limit = cfg.get("pattern_limit", cfg["limit"])
+    compile_cases(name, limit, depth, bank, device)
+    train = list(questions(name, "train", limit, True))
     cases = list(read(bank / "patterns.jsonl"))
     valid = [j for j, (_, paths) in enumerate(cases) if paths]
     keys = [key(train[j]) for j in valid]
@@ -230,7 +231,7 @@ def run(base, split="validation", device="cuda"):
         or not (base / "transfer/validation/graph_scores.csv").exists()
     ):
         raise ValueError("Run full validation first")
-    if cfg.get("sample") and split != "validation":
+    if (cfg.get("sample") or "pattern_limit" in cfg) and split != "validation":
         raise ValueError("Sampled runs only support validation")
     if "graph" not in cfg["prompts"]:
         raise ValueError("The graph predictions are required")
@@ -241,7 +242,9 @@ def run(base, split="validation", device="cuda"):
                 raise FileNotFoundError(file)
     folder = base / "transfer" / split
     folder.mkdir(parents=True, exist_ok=True)
-    report(f"{base} {split} | train={cfg['limit'] or 'all'} k=16 T=.02 threshold=.20")
+    report(
+        f"{base} {split} | ranker={cfg['limit'] or 'all'} cases={cfg.get('pattern_limit', cfg['limit']) or 'all'} k=16 T=.02 threshold=.20"
+    )
     write_result(folder / "evidence.jsonl", proposals(base, cfg, split, device))
     score_runs(base, cfg, folder, split)
     if "path_graph" in cfg["prompts"]:
