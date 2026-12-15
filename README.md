@@ -2,6 +2,31 @@
 
 本项目提供两条独立的实验流程。evidence 先在图上执行候选路径，再让 Qwen 从执行结果中选答案。pilot、core 和 full 保留原有的逐跳关系预测模型。两条流程都使用已链接的起点实体，各自训练 WebQSP 和 CWQ 模型。训练和推理不需要 SPARQL。
 
+## 用训练问答的关系链补充候选
+
+已有完整 evidence_full 验证结果时，在仓库目录执行下面的命令。脚本复用旧的逐题判断，无需再次训练排序器或加载 Qwen。
+
+~~~bash
+bash scripts/transfer.sh evidence_full
+~~~
+
+原始文件保持不变。每个数据集先处理训练题，再对验证题重放关系链并核对得分。第一次运行需要读取完整训练图，主要占用 CPU。E5 沿用本地缓存和默认 CUDA 设备。没有 CUDA 时可加 DEVICE=cpu，首次 CPU 编码可能较慢。进度见 logs/evidence_full_transfer_validation_{webqsp,cwq}.log。训练路径缓存在各标签的 transfer/train 目录。更换数据、图谱或算法时使用新标签。
+
+每道训练题提取从已链接主题到已标注答案的最短有向关系链，受原搜索深度限制。每个起点最多枚举 64 条不同链，每题保留执行质量最高的 16 条。返回集合与训练答案的 F1 衡量执行质量。检索时移除问题中可直接匹配的起点名称，用冻结的 E5 检索有路径的 16 道近邻，排除相同问句及同母题。训练集实体不作为新题的候选。模型把近邻关系链放到当前题图谱中执行，跳过空结果和仅返回起点的路径。
+
+相同答案集合从同一训练题最多获得一次支持，取这道题上对应链的最高质量。按余弦相似度的 softmax 加权，温度为 0.02。无法执行的近邻仍计入分母。若最高支持度大于 0.20，采用其完整集合，否则沿用原来的 Qwen 选择。支持度是检索分数。k、温度与阈值来自小规模验证集上的探索。验证标签仅用于事后评分。
+
+结果位于 runs/evidence_full/<数据集>/transfer/validation/graph_scores.csv。graph 表示原模型，transfer 表示新方法，transfer-graph 给出配对差值、95% 区间以及逐题改善和退步数。rank 直接取排序首位。only_cases 只用关系链迁移，无候选时返回空集。cases_rank 在支持不足时采用排序首位。closed 仅接受落在原前十个候选中的高支持结果，否则保留原模型判断。path_graph_scores.csv 将回退基线替换为逐路径监督模型，文件内部的 graph 指代该基线。evidence.jsonl 保存关系链及训练题来源，graph_decisions.jsonl 保存各题各种子的判断。
+
+验证集关系链核查为可选项，需要本地 ChatKBQA 原始数据。固定配置并完成原流程的测试后，可复用测试预测。各阶段分开保存。
+
+~~~bash
+.venv/bin/python -m evaluation.transfer_chains runs/evidence_full/webqsp --origin /path/to/ChatKBQA/data
+.venv/bin/python -m evaluation.transfer_chains runs/evidence_full/cwq --origin /path/to/ChatKBQA/data
+# 已有原流程的完整测试结果且已锁定配置时使用
+bash scripts/transfer.sh evidence_full test
+~~~
+
 ## 执行结果排序与大模型选择
 
 已有 Linux 环境可直接更新代码。首次安装见下节。两张卡分别处理一个数据集，单卡可设 `GPUS=0`。Qwen2.5-7B-Instruct Q4_K_M 和 multilingual-e5-base 保持冻结。小型排序网络在 CPU 训练，E5 首次编码与 Qwen 选择使用 GPU，命中本地缓存时不重复推理。两套实验的输出分开保存。
